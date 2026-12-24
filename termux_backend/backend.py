@@ -173,6 +173,22 @@ def command_requires_confirmation(argv: list[str]) -> bool:
     return False
 
 
+def infer_output_path(argv: list[str]) -> Path | None:
+    """Find a single output file for read-style commands so stop can remove a partial file."""
+    command = argv[0]
+    value: str | None = None
+    if command == "r" and len(argv) >= 3:
+        value = argv[2]
+    elif command in {"rf", "footer"} and len(argv) >= 2:
+        value = argv[1]
+    elif command in {"rs", "ro"} and len(argv) >= 4:
+        value = argv[3]
+    if not value or "," in value or value.startswith("-"):
+        return None
+    path = Path(value)
+    return path if path.is_absolute() else MTK_DIR / path
+
+
 def command_for_argv(argv: list[str]) -> list[str]:
     if not MTK_DIR.is_dir():
         raise RuntimeError(f"找不到 MTKClient 目录：{MTK_DIR}")
@@ -435,7 +451,12 @@ class Handler(BaseHTTPRequestHandler):
                 if requires_confirmation and confirmation != CONFIRM_PHRASE:
                     raise ValueError("此命令可能修改设备。请在 App 输入完整确认语句后再执行。")
                 label = "命令：" + shlex.join(argv)
-                launch_simple(label, argv, persist_gpt=(argv[0] == "printgpt"))
+                launch_simple(
+                    label,
+                    argv,
+                    output=infer_output_path(argv),
+                    persist_gpt=(argv[0] == "printgpt"),
+                )
                 self.send_json(202, {"ok": True, "message": "已启动原版 MTKClient 命令", "command": shlex.join(argv)})
                 return
             if self.path == "/api/stop":

@@ -252,9 +252,6 @@ def infer_output_path(argv: list[str]) -> Path | None:
                 if item.startswith("--filename="):
                     value = item.split("=", 1)[1]
                     break
-        elif sub == "rpmb" and subargs and subargs[0] == "r":
-            value = subargs[1] if len(subargs) > 1 and not subargs[1].startswith("--") else "rpmb.bin"
-
     if not value or "," in value or value.startswith("-"):
         return None
     path = Path(value)
@@ -302,6 +299,10 @@ def launch_argv(
     persist_gpt: bool = False,
 ) -> None:
     global job, active_process, cancel_requested
+    # Never overwrite or later delete an existing user file as a side effect
+    # of a generic read/stop operation. Choose a new output name instead.
+    if output is not None and output.exists():
+        raise RuntimeError(f"输出文件已存在，已拒绝覆盖：{output}")
     with lock:
         if job.get("running"):
             raise RuntimeError("已有任务正在运行，请先停止或等待其完成")

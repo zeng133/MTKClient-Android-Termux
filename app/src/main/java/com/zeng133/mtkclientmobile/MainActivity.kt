@@ -38,6 +38,8 @@ private data class State(
     val running: Boolean = false,
     val kind: String = "空闲",
     val exit: Int? = null,
+    val cancelled: Boolean = false,
+    val stopRequested: Boolean = false,
     val parts: List<Part> = emptyList(),
     val logs: List<String> = emptyList(),
     val backupDir: String = "~/mtk-backup"
@@ -83,11 +85,14 @@ private object BridgeApi {
             running = job.optBoolean("running"),
             kind = job.optString("kind", "空闲"),
             exit = if (job.has("exit_code") && !job.isNull("exit_code")) job.optInt("exit_code") else null,
+            cancelled = job.optBoolean("cancelled"),
+            stopRequested = job.optBoolean("stop_requested"),
             parts = parts, logs = logs, backupDir = j.optString("backup_dir", "~/mtk-backup")
         )
     }
 
     fun connect(token: String) = request("/api/connect", token, "POST", JSONObject())
+    fun stop(token: String) = request("/api/stop", token, "POST", JSONObject())
     fun backup(token: String, name: String) =
         request("/api/backup", token, "POST", JSONObject().put("partition", name))
 }
@@ -164,16 +169,34 @@ private fun MtkApp() {
                     }
                 }
 
-                Button(enabled = !busy && token.isNotBlank(), onClick = {
-                    scope.launch {
-                        busy = true
-                        try {
-                            withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
-                            message = "已启动 GPT 读取，请让词典笔进入 Preloader。"
-                        } catch (e: Exception) { message = "启动失败：" + e.message }
-                        finally { busy = false }
-                    }
-                }, modifier = Modifier.fillMaxWidth()) { Text("连接设备 / 读取 GPT") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = !busy && !state.running && token.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
+                                    message = "已启动 GPT 读取，请让词典笔进入 Preloader。"
+                                } catch (e: Exception) { message = "启动失败：" + e.message }
+                                finally { busy = false }
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text("连接设备 / 读取 GPT") }
+                    Button(
+                        enabled = state.running && !state.stopRequested && token.isNotBlank(),
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { BridgeApi.stop(token.trim()) }
+                                    message = "已请求停止当前任务，正在等待进程退出。"
+                                } catch (e: Exception) { message = "停止失败：" + e.message }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { tab = false }) { Text("分区") }
@@ -222,7 +245,12 @@ private fun MtkApp() {
                 }
                 Text("备份目录：" + state.backupDir, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                 Text(
-                    if (state.running) "任务运行中：" + state.kind else "最近任务：" + state.kind + " · 退出码：" + (state.exit?.toString() ?: "—"),
+                    when {
+                        state.running && state.stopRequested -> "正在停止：" + state.kind
+                        state.running -> "任务运行中：" + state.kind
+                        state.cancelled -> "最近任务：已停止 · " + state.kind
+                        else -> "最近任务：" + state.kind + " · 退出码：" + (state.exit?.toString() ?: "—")
+                    },
                     style = MaterialTheme.typography.bodySmall
                 )
             }

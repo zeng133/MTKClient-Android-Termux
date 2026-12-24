@@ -243,8 +243,8 @@ def infer_output_path(argv: list[str]) -> Path | None:
             return None
         stage_cmd = tail[0]
         stage_args = tail[1:]
-        if stage_cmd in {"rpmb", "preloader", "data", "boot2"}:
-            default_names = {"rpmb": "rpmb", "preloader": "preloader", "data": "data", "boot2": "boot2"}
+        if stage_cmd in {"rpmb", "data", "boot2"}:
+            default_names = {"rpmb": "rpmb", "data": "data", "boot2": "boot2"}
             value = str(Path("logs") / default_names[stage_cmd])
             for i, item in enumerate(stage_args):
                 if item == "--filename" and i + 1 < len(stage_args):

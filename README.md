@@ -101,6 +101,24 @@ reset
 
 命令的具体参数以设备当前安装版本的 `python mtk.py -h` 和 `python mtk.py <命令> -h` 为准。某些命令取决于 SoC、BROM / Preloader / DA 模式、DA 类型或目标设备实现；命令出现在列表中不代表每台设备都支持。
 
+### Stage2 工具
+
+原版仓库另有独立的 `stage2.py`，命令页使用 `stage2` 前缀调用，例如：
+
+```bash
+stage2 rpmb
+stage2 preloader --filename ~/mtk-backup/preloader.bin
+stage2 data --start 0 --length 0x100000 --filename ~/mtk-backup/userdata-head.bin
+stage2 boot2 --filename ~/mtk-backup/boot2.bin
+stage2 memread 0x200000 0x100 --filename ~/mtk-backup/memory.bin
+stage2 memwrite 0x200000 11223344
+stage2 keys --mode dxcc
+stage2 seccfg unlock
+stage2 reboot
+```
+
+Stage2 需要设备已处于其支持的 BROM/Stage2 通信状态，不等同于普通 Preloader → DA 连接。Stage2 命令是否适用于当前芯片取决于硬件实现和连接阶段。
+
 ### 高风险命令确认
 
 写入、擦除、设备模式切换、Payload、脚本/多命令，以及 DA 内存写入、SECCFG、RPMB 写入/擦除等操作，需要在 App 输入完整确认语句：

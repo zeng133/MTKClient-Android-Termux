@@ -122,10 +122,15 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     return {"name": name, "offset": offset, "length": length, "size_bytes": int(length, 16)}
 
 
+def find_command_index(argv: list[str]) -> int:
+    # Upstream argparse accepts shared connection/exploit flags before the subcommand.
+    return next((i for i, item in enumerate(argv) if item in COMMANDS), -1)
+
+
 def normalize_argv(command_line: str) -> list[str]:
     if not isinstance(command_line, str) or not command_line.strip():
         raise ValueError("命令不能为空")
-    if len(command_line) > 2048 or "\x00" in command_line or "\n" in command_line or "\r" in command_line:
+    if len(command_line) > 2048 or "\\x00" in command_line or "\\n" in command_line or "\\r" in command_line:
         raise ValueError("命令长度或格式无效")
     try:
         argv = shlex.split(command_line, posix=True)
@@ -134,14 +139,14 @@ def normalize_argv(command_line: str) -> list[str]:
     if not argv:
         raise ValueError("命令不能为空")
 
-    # Also accept the familiar terminal forms: python mtk.py <command>
+    # Also accept terminal forms such as: python mtk.py --preloader file printgpt
     if argv[0] in {"python", "python3"} and len(argv) > 1 and argv[1] == "mtk.py":
         argv = argv[2:]
     elif argv[0] == "mtk.py":
         argv = argv[1:]
 
-    if not argv or argv[0] not in COMMANDS:
-        raise ValueError("不支持的命令。请使用原版 MTKClient 命令列表。")
+    if find_command_index(argv) < 0:
+        raise ValueError("不支持的命令，或未找到原版 MTKClient 子命令。")
     if len(argv) > 64:
         raise ValueError("单条命令最多允许 64 个参数")
 
@@ -157,32 +162,40 @@ def normalize_argv(command_line: str) -> list[str]:
 
 
 def command_requires_confirmation(argv: list[str]) -> bool:
-    command = argv[0]
+    index = find_command_index(argv)
+    if index < 0:
+        return False
+    command = argv[index]
+    tail = argv[index + 1:]
     if command in WRITE_COMMANDS or command in DEVICE_CONTROL_COMMANDS or command in {"script", "multi"}:
         return True
-    if command == "fs" and "--rw" in argv:
+    if command == "fs" and "--rw" in tail:
         return True
-    if command == "da" and len(argv) >= 2:
-        sub = argv[1]
+    if command == "da" and tail:
+        sub = tail[0]
         if sub in {"poke", "seccfg", "patchmodem", "vbmeta"}:
             return True
-        if sub == "rpmb" and len(argv) >= 3 and argv[2] in {"w", "e", "a"}:
+        if sub == "rpmb" and len(tail) >= 2 and tail[1] in {"w", "e", "a"}:
             return True
-        if sub == "imei" and "--write" in argv:
+        if sub == "imei" and "--write" in tail:
             return True
     return False
 
 
 def infer_output_path(argv: list[str]) -> Path | None:
     """Find a single output file for read-style commands so stop can remove a partial file."""
-    command = argv[0]
+    index = find_command_index(argv)
+    if index < 0:
+        return None
+    command = argv[index]
+    tail = argv[index + 1:]
     value: str | None = None
-    if command == "r" and len(argv) >= 3:
-        value = argv[2]
-    elif command in {"rf", "footer"} and len(argv) >= 2:
-        value = argv[1]
-    elif command in {"rs", "ro"} and len(argv) >= 4:
-        value = argv[3]
+    if command == "r" and len(tail) >= 2:
+        value = tail[1]
+    elif command in {"rf", "footer"} and tail:
+        value = tail[0]
+    elif command in {"rs", "ro"} and len(tail) >= 3:
+        value = tail[2]
     if not value or "," in value or value.startswith("-"):
         return None
     path = Path(value)
@@ -455,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
                     label,
                     argv,
                     output=infer_output_path(argv),
-                    persist_gpt=(argv[0] == "printgpt"),
+                    persist_gpt=(find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"),
                 )
                 self.send_json(202, {"ok": True, "message": "已启动原版 MTKClient 命令", "command": shlex.join(argv)})
                 return

@@ -202,7 +202,7 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
                 active_process = None
         except Exception as exc:
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                signal_process_group(proc, "KILL")
             except (ProcessLookupError, PermissionError, OSError):
                 pass
             with lock:
@@ -214,6 +214,29 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
             add_log("[GUI] 日志收集异常：" + str(exc))
 
     threading.Thread(target=collect, name="mtkclient-job-reader", daemon=True).start()
+
+
+def signal_process_group(proc: subprocess.Popen[str], sig: str) -> bool:
+    # MTKClient runs under su/root, so the unprivileged Termux HTTP server
+    # must ask su to signal the isolated process group.
+    try:
+        result = subprocess.run(
+            [SU, "-c", f"kill -{sig} -- -{proc.pid}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3,
+        )
+        if result.returncode == 0:
+            return True
+        add_log("[GUI] root kill 返回错误：" + (result.stderr.strip() or str(result.returncode)))
+    except Exception as exc:
+        add_log("[GUI] root kill 调用失败：" + str(exc))
+    try:
+        os.killpg(proc.pid, getattr(signal, "SIG" + sig))
+        return True
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
 
 
 def stop_current() -> None:
@@ -230,27 +253,15 @@ def stop_current() -> None:
         job["stop_requested"] = True
         name = job.get("kind", "当前任务")
     add_log(f"[GUI] 收到停止请求：{name}")
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    except OSError as exc:
-        add_log("[GUI] 发送停止信号失败：" + str(exc))
-        try:
-            proc.terminate()
-        except OSError:
-            pass
+    if not signal_process_group(proc, "TERM") and proc.poll() is None:
+        add_log("[GUI] 无法发送停止信号；请检查 su 授权。")
+        raise RuntimeError("无法终止 root MTKClient 进程，请检查 Root 授权")
     try:
         proc.wait(timeout=3)
     except subprocess.TimeoutExpired:
         add_log("[GUI] 任务未及时退出，发送强制终止信号。")
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, OSError):
-            try:
-                proc.kill()
-            except OSError:
-                pass
+        if not signal_process_group(proc, "KILL"):
+            raise RuntimeError("强制终止失败，请检查 Root 授权")
 
 
 class Handler(BaseHTTPRequestHandler):

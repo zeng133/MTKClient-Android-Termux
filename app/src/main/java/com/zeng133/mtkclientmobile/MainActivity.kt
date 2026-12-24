@@ -298,7 +298,7 @@ private fun MtkApp() {
                             )
                             Text("常用命令示例", style = MaterialTheme.typography.titleSmall)
                             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("printgpt", "devices", "gettargetconfig", "dumppreloader --filename preloader.bin").forEach { sample ->
+                                listOf("printgpt", "devices", "gettargetconfig", "dumppreloader --filename preloader.bin", "--help").forEach { sample ->
                                     OutlinedButton(onClick = { commandLine = sample }) { Text(sample) }
                                 }
                             }
@@ -309,7 +309,10 @@ private fun MtkApp() {
                                     "w boot ~/mtk-backup/boot.bin",
                                     "e cache",
                                     "da seccfg unlock",
-                                    "reset"
+                                    "reset",
+                                    "stage2 memread 0 0x100",
+                                    "stage2 memwrite 0x200000 11223344",
+                                    "stage2 rpmb"
                                 ).forEach { sample ->
                                     OutlinedButton(onClick = { commandLine = sample; confirmation = "" }) {
                                         Text(sample.substringBefore(" "))
@@ -362,7 +365,7 @@ private fun MtkApp() {
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text(if (busy) "正在提交…" else "执行原版命令") }
                             Text(
-                                "完整命令支持：printgpt / gpt / r / rl / rf / rs / ro / w / wf / wl / wo / e / es / ess / footer / fs / reset / meta / meta2 / dumpbrom / dumpsram / dumppreloader / payload / crash / brute / gettargetconfig / logs / peek / stage / plstage / da / devices / script / multi。",
+                                "完整命令支持：printgpt / gpt / r / rl / rf / rs / ro / w / wf / wl / wo / e / es / ess / footer / fs / reset / meta / meta2 / dumpbrom / dumpsram / dumppreloader / payload / crash / brute / gettargetconfig / logs / peek / stage / plstage / da / devices / script / multi；Stage2：rpmb / preloader / data / boot2 / reboot / memread / memwrite / keys / seccfg。",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary
                             )
@@ -394,12 +397,19 @@ private fun requiresCommandConfirmation(line: String): Boolean {
     val parts = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
     if (parts.isEmpty()) return false
     if (parts.first() == "python" || parts.first() == "python3") {
-        if (parts.size > 1 && parts[1] == "mtk.py") {
+        if (parts.size > 1 && parts[1] in setOf("mtk.py", "stage2.py")) {
             parts.removeAt(0)
-            parts.removeAt(0)
+            val script = parts.removeAt(0)
+            if (script == "stage2.py") {
+                val sub = parts.firstOrNull()
+                return sub in setOf("memwrite", "reboot", "seccfg")
+            }
         }
     } else if (parts.first() == "mtk.py") {
         parts.removeAt(0)
+    } else if (parts.first() in setOf("stage2", "stage2.py")) {
+        val sub = parts.getOrNull(1)
+        return sub in setOf("memwrite", "reboot", "seccfg")
     }
     val commands = setOf(
         "printgpt", "gpt", "r", "rl", "rf", "rs", "ro", "w", "wf", "wl", "wo",

@@ -1,10 +1,10 @@
 # MTKClient-Android-Termux
 
-Android 原生 Compose 图形界面，调用 Termux 中已经配置好的 MTKClient。当前原型只开放 GPT 读取和分区备份，不提供写入、擦除、解锁或刷写入口。
+Android 原生 Compose 图形界面，调用 Termux 中已经配置好的 MTKClient。当前版本只开放 GPT 读取和分区备份，不提供写入、擦除、解锁或刷写入口。
 
-## 当前分支
+## 主分支
 
-开发分支：`gui-prototype`
+当前正式集成分支：`main`
 
 ## 设计
 
@@ -30,7 +30,7 @@ Android 原生 Compose 图形界面，调用 Termux 中已经配置好的 MTKCli
 在 Termux 中执行：
 
 ```bash
-git clone -b gui-prototype https://github.com/zeng133/MTKClient-Android-Termux
+git clone https://github.com/zeng133/MTKClient-Android-Termux
 mkdir -p ~/mtkclient-gui
 cp ~/MTKClient-Android-Termux/termux_backend/backend.py ~/mtkclient-gui/
 cp ~/MTKClient-Android-Termux/termux_backend/start_backend.sh ~/mtkclient-gui/
@@ -57,7 +57,7 @@ bash ~/mtkclient-gui/stop_backend.sh
 
 ### 自动构建 APK（推荐）
 
-每次向 `gui-prototype` 或 `main` 分支推送提交后，GitHub Actions 会自动构建 Debug APK：
+每次向 `main` 或开发分支 `gui-prototype` 推送提交后，GitHub Actions 会自动构建 Debug APK：
 
 https://github.com/zeng133/MTKClient-Android-Termux/actions/workflows/android.yml
 

@@ -122,9 +122,36 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     return {"name": name, "offset": offset, "length": length, "size_bytes": int(length, 16)}
 
 
+GLOBAL_VALUE_OPTIONS = {
+    "--vid", "--pid", "--serialport", "--uartloglevel", "--logchannel", "--loglevel",
+    "--auth", "--cert", "--loader", "--preloader", "--ptype", "--var1",
+    "--uart_addr", "--da_addr", "--brom_addr", "--mode", "--wdt", "--appid",
+    "--sectorsize", "--gpt-num-part-entries", "--gpt-part-entry-size",
+    "--gpt-part-entry-start-lba", "--parttype", "--skip",
+}
+GLOBAL_SWITCH_OPTIONS = {
+    "--noreconnect", "--stock", "--write_preloader_to_file", "--generatekeys",
+    "--iot", "--socid", "--debugmode", "--skipwdt", "--crash",
+}
+
+
 def find_command_index(argv: list[str]) -> int:
-    # Upstream argparse accepts shared connection/exploit flags before the subcommand.
-    return next((i for i, item in enumerate(argv) if item in COMMANDS), -1)
+    # Walk shared options using the upstream parser's option arity. This avoids
+    # mistaking an option value (for example a file named "reset") for a command.
+    index = 0
+    while index < len(argv):
+        item = argv[index]
+        if item in COMMANDS:
+            return index
+        if item.startswith("--") and "=" in item:
+            index += 1
+        elif item in GLOBAL_SWITCH_OPTIONS:
+            index += 1
+        elif item in GLOBAL_VALUE_OPTIONS:
+            index += 2
+        else:
+            index += 1
+    return -1
 
 
 def normalize_argv(command_line: str) -> list[str]:

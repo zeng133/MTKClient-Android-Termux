@@ -65,7 +65,7 @@ https://github.com/zeng133/MTKClient-Android-Termux/actions/workflows/android.ym
 
 ### 本地构建
 
-使用 Android Studio 打开仓库根目录，并使用 JDK 17、Gradle 9.6.0 和 Android SDK Platform 36 / Build Tools 36.0.0。当前仓库尚未提交 Gradle Wrapper，因此本地需要安装并选择 Gradle 9.6.0。然后执行：
+使用 Android Studio 打开仓库根目录，并使用 JDK 17、Gradle 9.6.0、Android SDK Platform 37.0 和 Build Tools 36.0.0。当前仓库尚未提交 Gradle Wrapper，因此本地需要安装并选择 Gradle 9.6.0。然后执行：
 
 ```bash
 gradle --no-daemon :app:assembleDebug

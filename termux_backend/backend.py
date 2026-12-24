@@ -136,6 +136,8 @@ GLOBAL_SWITCH_OPTIONS = {
 
 
 def find_command_index(argv: list[str]) -> int:
+    if argv and argv[0] == "__stage2__":
+        return 0
     # Walk shared options using the upstream parser's option arity. This avoids
     # mistaking an option value (for example a file named "reset") for a command.
     index = 0
@@ -175,11 +177,16 @@ def normalize_argv(command_line: str) -> list[str]:
     if argv in (["-h"], ["--help"]):
         return argv
 
-    # Also accept terminal forms such as: python mtk.py --preloader file printgpt
-    if argv[0] in {"python", "python3"} and len(argv) > 1 and argv[1] == "mtk.py":
-        argv = argv[2:]
+    # Accept both CLI entry points without letting callers choose arbitrary scripts.
+    if argv[0] in {"python", "python3"} and len(argv) > 1:
+        if argv[1] == "mtk.py":
+            argv = argv[2:]
+        elif argv[1] == "stage2.py":
+            argv = ["__stage2__", *argv[2:]]
     elif argv[0] == "mtk.py":
         argv = argv[1:]
+    elif argv[0] in {"stage2.py", "stage2"}:
+        argv = ["__stage2__", *argv[1:]]
 
     if find_command_index(argv) < 0:
         raise ValueError("不支持的命令，或未找到原版 MTKClient 子命令。")
@@ -203,6 +210,10 @@ def command_requires_confirmation(argv: list[str]) -> bool:
         return False
     command = argv[index]
     tail = argv[index + 1:]
+    if command == "__stage2__":
+        if tail and tail[0] in {"memwrite", "reboot", "seccfg"}:
+            return True
+        return False
     if command in WRITE_COMMANDS or command in DEVICE_CONTROL_COMMANDS or command in {"script", "multi"}:
         return True
     if command == "fs" and "--rw" in tail:
@@ -226,6 +237,34 @@ def infer_output_path(argv: list[str]) -> Path | None:
     command = argv[index]
     tail = argv[index + 1:]
     value: str | None = None
+
+    if command == "__stage2__":
+        if not tail:
+            return None
+        stage_cmd = tail[0]
+        stage_args = tail[1:]
+        if stage_cmd in {"rpmb", "preloader", "data", "boot2"}:
+            default_names = {"rpmb": "rpmb", "preloader": "preloader", "data": "data", "boot2": "boot2"}
+            value = str(Path("logs") / default_names[stage_cmd])
+            for i, item in enumerate(stage_args):
+                if item == "--filename" and i + 1 < len(stage_args):
+                    value = stage_args[i + 1]
+                    break
+                if item.startswith("--filename="):
+                    value = item.split("=", 1)[1]
+                    break
+        elif stage_cmd == "memread":
+            for i, item in enumerate(stage_args):
+                if item == "--filename" and i + 1 < len(stage_args):
+                    value = stage_args[i + 1]
+                    break
+                if item.startswith("--filename="):
+                    value = item.split("=", 1)[1]
+                    break
+        if not value or value.startswith("-"):
+            return None
+        path = Path(value)
+        return path if path.is_absolute() else MTK_DIR / path
 
     if command == "r" and len(tail) >= 2:
         value = tail[1]
@@ -265,7 +304,13 @@ def command_for_argv(argv: list[str]) -> list[str]:
         raise RuntimeError(f"找不到虚拟环境 Python：{PYTHON}")
     if not Path(SU).exists():
         raise RuntimeError(f"找不到 su：{SU}")
-    shell_args = [str(PYTHON), "-u", "mtk.py", *argv]
+    if argv and argv[0] == "__stage2__":
+        script = "stage2.py"
+        command_args = argv[1:]
+    else:
+        script = "mtk.py"
+        command_args = argv
+    shell_args = [str(PYTHON), "-u", script, *command_args]
     shell = f"cd {shlex.quote(str(MTK_DIR))} && exec {shlex.join(shell_args)}"
     return [SU, "-c", shell]
 

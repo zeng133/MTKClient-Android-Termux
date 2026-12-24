@@ -60,6 +60,18 @@ class CommandParserTests(unittest.TestCase):
             Path(_test_home.name) / "mtk-backup/boot.bin",
         )
 
+    def test_stage2_commands_are_accepted(self) -> None:
+        argv = backend.normalize_argv("stage2 memread 0x200000 0x100")
+        self.assertEqual(argv, ["__stage2__", "memread", "0x200000", "0x100"])
+
+    def test_stage2_memory_write_requires_confirmation(self) -> None:
+        argv = backend.normalize_argv("stage2 memwrite 0x200000 11223344")
+        self.assertTrue(backend.command_requires_confirmation(argv))
+
+    def test_stage2_read_does_not_require_confirmation(self) -> None:
+        argv = backend.normalize_argv("stage2 memread 0x200000 0x100")
+        self.assertFalse(backend.command_requires_confirmation(argv))
+
     def test_multi_command_requires_confirmation(self) -> None:
         argv = backend.normalize_argv('multi "printgpt;reset"')
         self.assertTrue(backend.command_requires_confirmation(argv))

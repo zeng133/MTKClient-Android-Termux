@@ -41,6 +41,9 @@ jobs:
       - name: Validate Termux backend syntax
         run: python3 -m py_compile termux_backend/backend.py
 
+      - name: Test Termux backend command parser
+        run: python3 -m unittest discover -s termux_backend -p 'test_*.py' -v
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 

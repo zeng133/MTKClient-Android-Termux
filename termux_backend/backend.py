@@ -1,5 +1,5 @@
 #!/data/data/com.termux/files/usr/bin/python
-"""Local-only, read-only HTTP bridge for the existing MTKClient checkout."""
+"""Local-only MTKClient command bridge. No shell command passthrough."""
 from __future__ import annotations
 
 import hashlib
@@ -27,6 +27,50 @@ PARTITIONS_FILE = APP_DIR / "partitions.json"
 PORT = 18765
 HOST = "127.0.0.1"
 SU = "/system/bin/su"
+CONFIRM_PHRASE = "我确认本操作可能修改设备"
+
+COMMANDS: dict[str, str] = {
+    "printgpt": "读取并显示 GPT 分区表",
+    "gpt": "保存 GPT 信息到目录",
+    "r": "读取指定分区",
+    "rl": "读取全部分区到目录",
+    "rf": "读取完整闪存镜像",
+    "rs": "读取指定扇区范围",
+    "ro": "从指定字节偏移读取",
+    "w": "写入指定分区",
+    "wf": "写入完整闪存镜像",
+    "wl": "从目录批量写入分区",
+    "wo": "向指定偏移写入文件",
+    "e": "擦除分区",
+    "es": "擦除分区指定扇区数",
+    "ess": "擦除指定起始扇区",
+    "footer": "读取加密 Footer",
+    "fs": "挂载 FUSE 文件系统",
+    "reset": "重启/复位设备",
+    "meta": "切换 Meta 模式",
+    "meta2": "使用 WDT 切换 Meta 模式",
+    "dumpbrom": "导出 BootROM",
+    "dumpsram": "导出 SRAM",
+    "dumppreloader": "导出 Preloader",
+    "payload": "运行 MTK Payload",
+    "crash": "尝试使 Preloader 进入崩溃模式",
+    "brute": "尝试探测 Kamakiri var1",
+    "gettargetconfig": "读取目标安全配置",
+    "logs": "读取目标日志",
+    "peek": "通过补丁 Preloader 读取内存",
+    "stage": "运行 BROM stage2",
+    "plstage": "运行 Preloader stage2",
+    "da": "DA 专用命令（RPMB、SECCFG、内存、VBMETA 等）",
+    "devices": "列出支持的设备",
+    "script": "执行 MTKClient 命令脚本",
+    "multi": "执行多条分号分隔命令",
+}
+WRITE_COMMANDS = {"w", "wf", "wl", "wo", "e", "es", "ess"}
+DEVICE_CONTROL_COMMANDS = {"reset", "meta", "meta2", "payload", "crash", "brute", "stage", "plstage", "dumpbrom", "dumppreloader"}
+COMMANDS_SCHEMA = [
+    {"name": name, "description": description, "requires_confirmation": name in WRITE_COMMANDS or name in DEVICE_CONTROL_COMMANDS or name in {"script", "multi"}}
+    for name, description in COMMANDS.items()
+]
 
 APP_DIR.mkdir(parents=True, exist_ok=True)
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -47,7 +91,7 @@ job: dict[str, Any] = {
     "kind": "空闲", "running": False, "exit_code": None,
     "started_at": None, "finished_at": None, "output_file": None,
     "size_bytes": None, "sha256": None, "error": None,
-    "cancelled": False, "stop_requested": False,
+    "cancelled": False, "stop_requested": False, "command_line": None,
 }
 
 if PARTITIONS_FILE.exists():
@@ -63,8 +107,8 @@ def add_log(line: str) -> None:
         return
     with lock:
         logs.append(line)
-        if len(logs) > 1200:
-            del logs[:len(logs) - 1200]
+        if len(logs) > 1600:
+            del logs[:len(logs) - 1600]
 
 
 def parse_partition_line(line: str) -> dict[str, Any] | None:
@@ -78,28 +122,97 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     return {"name": name, "offset": offset, "length": length, "size_bytes": int(length, 16)}
 
 
-def command_for(kind: str, partition: str | None = None, output: Path | None = None) -> list[str]:
+def normalize_argv(command_line: str) -> list[str]:
+    if not isinstance(command_line, str) or not command_line.strip():
+        raise ValueError("命令不能为空")
+    if len(command_line) > 2048 or "\x00" in command_line or "\n" in command_line or "\r" in command_line:
+        raise ValueError("命令长度或格式无效")
+    try:
+        argv = shlex.split(command_line, posix=True)
+    except ValueError as exc:
+        raise ValueError("命令引号不匹配：" + str(exc))
+    if not argv:
+        raise ValueError("命令不能为空")
+
+    # Also accept the familiar terminal forms: python mtk.py <command>
+    if argv[0] in {"python", "python3"} and len(argv) > 1 and argv[1] == "mtk.py":
+        argv = argv[2:]
+    elif argv[0] == "mtk.py":
+        argv = argv[1:]
+
+    if not argv or argv[0] not in COMMANDS:
+        raise ValueError("不支持的命令。请使用原版 MTKClient 命令列表。")
+    if len(argv) > 64:
+        raise ValueError("单条命令最多允许 64 个参数")
+
+    normalized: list[str] = []
+    for item in argv:
+        if item.startswith("~/"):
+            item = str(HOME / item[2:])
+        elif "=~/" in item:
+            key, value = item.split("=", 1)
+            item = key + "=" + str(HOME / value[2:])
+        normalized.append(item)
+    return normalized
+
+
+def command_requires_confirmation(argv: list[str]) -> bool:
+    command = argv[0]
+    if command in WRITE_COMMANDS or command in DEVICE_CONTROL_COMMANDS or command in {"script", "multi"}:
+        return True
+    if command == "fs" and "--rw" in argv:
+        return True
+    if command == "da" and len(argv) >= 2:
+        sub = argv[1]
+        if sub in {"poke", "seccfg", "patchmodem", "vbmeta"}:
+            return True
+        if sub == "rpmb" and len(argv) >= 3 and argv[2] in {"w", "e", "a"}:
+            return True
+        if sub == "imei" and "--write" in argv:
+            return True
+    return False
+
+
+def command_for_argv(argv: list[str]) -> list[str]:
     if not MTK_DIR.is_dir():
         raise RuntimeError(f"找不到 MTKClient 目录：{MTK_DIR}")
     if not PYTHON.is_file():
         raise RuntimeError(f"找不到虚拟环境 Python：{PYTHON}")
     if not Path(SU).exists():
         raise RuntimeError(f"找不到 su：{SU}")
-
-    if kind == "gpt":
-        args = [str(PYTHON), "-u", "mtk.py", "--debugmode", "--loglevel", "0", "printgpt"]
-    elif kind == "backup" and partition and output:
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", partition):
-            raise ValueError("分区名格式无效")
-        args = [str(PYTHON), "-u", "mtk.py", "r", partition, str(output)]
-    else:
-        raise ValueError("不支持的操作")
-
-    shell = f"cd {shlex.quote(str(MTK_DIR))} && exec {shlex.join(args)}"
+    shell_args = [str(PYTHON), "-u", "mtk.py", *argv]
+    shell = f"cd {shlex.quote(str(MTK_DIR))} && exec {shlex.join(shell_args)}"
     return [SU, "-c", shell]
 
 
-def launch(kind: str, partition: str | None = None, output: Path | None = None) -> None:
+def signal_process_group(proc: subprocess.Popen[str], sig: str) -> bool:
+    # MTKClient runs as root; the Termux HTTP server requests the signal via su.
+    try:
+        result = subprocess.run(
+            [SU, "-c", f"kill -{sig} -- -{proc.pid}"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3,
+        )
+        if result.returncode == 0:
+            return True
+        add_log("[GUI] root kill 返回错误：" + (result.stderr.strip() or str(result.returncode)))
+    except Exception as exc:
+        add_log("[GUI] root kill 调用失败：" + str(exc))
+    try:
+        os.killpg(proc.pid, getattr(signal, "SIG" + sig))
+        return True
+    except (ProcessLookupError, PermissionError, OSError):
+        return False
+
+
+def launch_argv(
+    argv: list[str],
+    kind: str,
+    output: Path | None = None,
+    persist_gpt: bool = False,
+) -> None:
     global job, active_process, cancel_requested
     with lock:
         if job.get("running"):
@@ -107,17 +220,17 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
         logs.clear()
         cancel_requested = False
         job = {
-            "kind": "读取 GPT" if kind == "gpt" else f"备份 {partition}",
-            "running": True, "exit_code": None,
+            "kind": kind, "running": True, "exit_code": None,
             "started_at": datetime.now().isoformat(timespec="seconds"),
             "finished_at": None, "output_file": str(output) if output else None,
             "size_bytes": None, "sha256": None, "error": None,
             "cancelled": False, "stop_requested": False,
+            "command_line": shlex.join(argv),
         }
 
     try:
-        cmd = command_for(kind, partition, output)
-        add_log("[GUI] 启动命令：" + ("MTKClient printgpt" if kind == "gpt" else f"MTKClient r {partition}"))
+        cmd = command_for_argv(argv)
+        add_log("[GUI] 执行原版 MTKClient：" + shlex.join(argv))
         proc = subprocess.Popen(
             cmd,
             cwd=str(MTK_DIR),
@@ -150,7 +263,7 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
             for raw in proc.stdout:
                 line = raw.rstrip("\r\n")
                 add_log(line)
-                if kind == "gpt":
+                if persist_gpt:
                     item = parse_partition_line(line)
                     if item:
                         found[item["name"]] = item
@@ -176,13 +289,13 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
                     active_process = None
                 return
 
-            if kind == "gpt" and found and code == 0:
+            if persist_gpt and found and code == 0:
                 with lock:
                     partitions = list(found.values())
                     PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
             size = None
             digest = None
-            if kind == "backup" and output and output.is_file() and code == 0:
+            if output and output.is_file() and code == 0:
                 size = output.stat().st_size
                 h = hashlib.sha256()
                 with output.open("rb") as stream:
@@ -197,7 +310,7 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
                 job["finished_at"] = datetime.now().isoformat(timespec="seconds")
                 job["size_bytes"] = size
                 job["sha256"] = digest
-                if kind == "gpt" and not found and code == 0:
+                if persist_gpt and not found and code == 0:
                     job["error"] = "程序退出但未解析到 GPT 分区记录"
                 active_process = None
         except Exception as exc:
@@ -216,27 +329,8 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
     threading.Thread(target=collect, name="mtkclient-job-reader", daemon=True).start()
 
 
-def signal_process_group(proc: subprocess.Popen[str], sig: str) -> bool:
-    # MTKClient runs under su/root, so the unprivileged Termux HTTP server
-    # must ask su to signal the isolated process group.
-    try:
-        result = subprocess.run(
-            [SU, "-c", f"kill -{sig} -- -{proc.pid}"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=3,
-        )
-        if result.returncode == 0:
-            return True
-        add_log("[GUI] root kill 返回错误：" + (result.stderr.strip() or str(result.returncode)))
-    except Exception as exc:
-        add_log("[GUI] root kill 调用失败：" + str(exc))
-    try:
-        os.killpg(proc.pid, getattr(signal, "SIG" + sig))
-        return True
-    except (ProcessLookupError, PermissionError, OSError):
-        return False
+def launch_simple(kind: str, argv: list[str], output: Path | None = None, persist_gpt: bool = False) -> None:
+    launch_argv(argv, kind, output=output, persist_gpt=persist_gpt)
 
 
 def stop_current() -> None:
@@ -265,7 +359,7 @@ def stop_current() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MTKClientMobileBridge/0.2"
+    server_version = "MTKClientMobileBridge/0.3"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         return
@@ -284,9 +378,21 @@ class Handler(BaseHTTPRequestHandler):
         supplied = header[7:].strip() if header.startswith("Bearer ") else ""
         return hmac.compare_digest(supplied, TOKEN)
 
+    def read_body(self) -> dict[str, Any]:
+        length = int(self.headers.get("Content-Length", "0"))
+        if length < 0 or length > 8192:
+            raise ValueError("请求体长度无效")
+        value = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+        if not isinstance(value, dict):
+            raise ValueError("请求体必须是 JSON 对象")
+        return value
+
     def do_GET(self) -> None:
         if not self.authorized():
             self.send_json(401, {"ok": False, "error": "令牌无效"})
+            return
+        if self.path == "/api/commands":
+            self.send_json(200, {"ok": True, "commands": COMMANDS_SCHEMA, "confirmation_phrase": CONFIRM_PHRASE})
             return
         if self.path != "/api/state":
             self.send_json(404, {"ok": False, "error": "接口不存在"})
@@ -294,7 +400,8 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             result = {
                 "ok": True, "job": dict(job), "partitions": list(partitions),
-                "logs": list(logs[-500:]), "backup_dir": str(BACKUP_DIR),
+                "logs": list(logs[-600:]), "backup_dir": str(BACKUP_DIR),
+                "commands": COMMANDS_SCHEMA,
             }
         self.send_json(200, result)
 
@@ -303,12 +410,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(401, {"ok": False, "error": "令牌无效"})
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if length < 0 or length > 4096:
-                raise ValueError("请求体长度无效")
-            body = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
+            body = self.read_body()
             if self.path == "/api/connect":
-                launch("gpt")
+                launch_simple("读取 GPT", ["printgpt"], persist_gpt=True)
                 self.send_json(202, {"ok": True, "message": "已启动 GPT 读取任务"})
                 return
             if self.path == "/api/backup":
@@ -317,10 +421,22 @@ class Handler(BaseHTTPRequestHandler):
                     known = {p["name"] for p in partitions}
                 if name not in known:
                     raise ValueError("分区不在最近一次读取的 GPT 清单中，请先重新读取 GPT")
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+                    raise ValueError("分区名格式无效")
                 stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                 output = BACKUP_DIR / f"{name}_{stamp}.bin"
-                launch("backup", name, output)
+                launch_simple(f"备份 {name}", ["r", name, str(output)], output=output)
                 self.send_json(202, {"ok": True, "message": f"已启动 {name} 只读备份", "output_file": str(output)})
+                return
+            if self.path == "/api/execute":
+                argv = normalize_argv(str(body.get("command_line", "")))
+                requires_confirmation = command_requires_confirmation(argv)
+                confirmation = str(body.get("confirmation", ""))
+                if requires_confirmation and confirmation != CONFIRM_PHRASE:
+                    raise ValueError("此命令可能修改设备。请在 App 输入完整确认语句后再执行。")
+                label = "命令：" + shlex.join(argv)
+                launch_simple(label, argv, persist_gpt=(argv[0] == "printgpt"))
+                self.send_json(202, {"ok": True, "message": "已启动原版 MTKClient 命令", "command": shlex.join(argv)})
                 return
             if self.path == "/api/stop":
                 stop_current()

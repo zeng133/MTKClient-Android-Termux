@@ -34,6 +34,17 @@ class CommandParserTests(unittest.TestCase):
         argv = backend.normalize_argv("--preloader loader.bin w boot patched_boot.bin")
         self.assertTrue(backend.command_requires_confirmation(argv))
 
+    def test_optional_serialport_with_equals_preserves_command(self) -> None:
+        argv = backend.normalize_argv("--serialport=DETECT printgpt")
+        self.assertEqual(argv, ["--serialport=DETECT", "printgpt"])
+
+    def test_existing_output_is_never_overwritten_by_bridge(self) -> None:
+        target = Path(_test_home.name) / "existing.bin"
+        target.write_bytes(b"keep-me")
+        with self.assertRaises(RuntimeError):
+            backend.launch_argv(["r", "boot", str(target)], "test", output=target)
+        self.assertEqual(target.read_bytes(), b"keep-me")
+
     def test_requires_confirmation_for_da_seccfg(self) -> None:
         argv = backend.normalize_argv("da seccfg unlock")
         self.assertTrue(backend.command_requires_confirmation(argv))

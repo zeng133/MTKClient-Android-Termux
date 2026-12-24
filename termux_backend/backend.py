@@ -172,6 +172,8 @@ def normalize_argv(command_line: str) -> list[str]:
         raise ValueError("命令引号不匹配：" + str(exc))
     if not argv:
         raise ValueError("命令不能为空")
+    if argv in (["-h"], ["--help"]):
+        return argv
 
     # Also accept terminal forms such as: python mtk.py --preloader file printgpt
     if argv[0] in {"python", "python3"} and len(argv) > 1 and argv[1] == "mtk.py":

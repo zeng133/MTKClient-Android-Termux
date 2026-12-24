@@ -55,11 +55,34 @@ bash ~/mtkclient-gui/stop_backend.sh
 
 ## Android App 构建
 
-使用 Android Studio 打开仓库根目录，等待 Gradle Sync，然后执行：
+### 自动构建 APK（推荐）
 
-`Build > Build Bundle(s) / APK(s) > Build APK(s)`
+每次向 `gui-prototype` 分支推送提交后，GitHub Actions 会自动构建 Debug APK：
 
-本仓库当前尚未附带 Gradle Wrapper，需使用 Android Studio 安装的 Gradle/Android Gradle Plugin 兼容环境。源码原型尚未在设备上完成构建和联机验证。
+https://github.com/zeng133/MTKClient-Android-Termux/actions/workflows/android.yml
+
+构建成功后，在对应 workflow run 的 **Artifacts** 区域下载 `MTKClient-Mobile-debug`。APK 文件名为 `app-debug.apk`。
+
+构建环境固定为：
+
+- JDK 17
+- Gradle 9.6.0
+- Android Gradle Plugin 9.4.0
+- Android SDK Platform 37 / Build Tools 36.0.0
+
+也可以在 Actions 页面手动运行 **Android debug APK** workflow。
+
+### 本地构建
+
+使用 Android Studio 打开仓库根目录，并使用 JDK 17、Gradle 9.6.0 和 Android SDK Platform 37。当前仓库尚未提交 Gradle Wrapper，因此本地需要安装并选择 Gradle 9.6.0。然后执行：
+
+```bash
+gradle --no-daemon :app:assembleDebug
+```
+
+APK 输出位置：
+
+`app/build/outputs/apk/debug/app-debug.apk`
 
 ## Termux 外部命令权限
 
@@ -78,7 +101,7 @@ Termux 文档：https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent
 1. 在 Termux 启动后端并复制 token。
 2. 在 App 输入 token，点击“测试连接”。
 3. 点击“连接设备 / 读取 GPT”。
-4. 按已经验证成功的方式让 MT6580 词典笔进入 Preloader。
+4. 按已经验证成功的方式让词典笔进入 Preloader。
 5. 在分区页选择分区并执行只读备份。
 6. 备份文件位于 `~/mtk-backup/`，可用 `sha256sum` 再次校验。
 

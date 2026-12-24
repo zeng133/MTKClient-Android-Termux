@@ -394,18 +394,34 @@ private fun requiresCommandConfirmation(line: String): Boolean {
     val parts = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
     if (parts.isEmpty()) return false
     if (parts.first() == "python" || parts.first() == "python3") {
-        if (parts.size > 1 && parts[1] == "mtk.py") parts.removeAt(0)
+        if (parts.size > 1 && parts[1] == "mtk.py") {
+            parts.removeAt(0)
+            parts.removeAt(0)
+        }
+    } else if (parts.first() == "mtk.py") {
+        parts.removeAt(0)
     }
-    if (parts.firstOrNull() == "mtk.py") parts.removeAt(0)
-    if (parts.isEmpty()) return false
-    val command = parts[0]
-    if (command in setOf("w", "wf", "wl", "wo", "e", "es", "ess", "reset", "meta", "meta2", "payload", "crash", "brute", "stage", "plstage", "dumpbrom", "dumppreloader", "script", "multi")) return true
-    if (command == "fs" && parts.contains("--rw")) return true
-    if (command == "da" && parts.size > 1) {
-        val sub = parts[1]
+    val commands = setOf(
+        "printgpt", "gpt", "r", "rl", "rf", "rs", "ro", "w", "wf", "wl", "wo",
+        "e", "es", "ess", "footer", "fs", "reset", "meta", "meta2", "dumpbrom",
+        "dumpsram", "dumppreloader", "payload", "crash", "brute", "gettargetconfig",
+        "logs", "peek", "stage", "plstage", "da", "devices", "script", "multi"
+    )
+    val commandIndex = parts.indexOfFirst { it in commands }
+    if (commandIndex < 0) return false
+    val command = parts[commandIndex]
+    val tail = parts.drop(commandIndex + 1)
+    if (command in setOf(
+            "w", "wf", "wl", "wo", "e", "es", "ess", "reset", "meta", "meta2",
+            "payload", "crash", "brute", "stage", "plstage", "dumpbrom",
+            "dumppreloader", "script", "multi"
+        )) return true
+    if (command == "fs" && "--rw" in tail) return true
+    if (command == "da" && tail.isNotEmpty()) {
+        val sub = tail[0]
         if (sub in setOf("poke", "seccfg", "patchmodem", "vbmeta")) return true
-        if (sub == "rpmb" && parts.size > 2 && parts[2] in setOf("w", "e", "a")) return true
-        if (sub == "imei" && parts.contains("--write")) return true
+        if (sub == "rpmb" && tail.size > 1 && tail[1] in setOf("w", "e", "a")) return true
+        if (sub == "imei" && "--write" in tail) return true
     }
     return false
 }

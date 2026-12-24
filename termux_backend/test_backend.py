@@ -1,0 +1,58 @@
+"""Small, host-side tests for the MTKClient command bridge parser."""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+_test_home = tempfile.TemporaryDirectory(prefix="mtkclient-backend-test-")
+os.environ["HOME"] = _test_home.name
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import backend  # noqa: E402
+
+
+class CommandParserTests(unittest.TestCase):
+    def test_accepts_original_global_options_before_command(self) -> None:
+        argv = backend.normalize_argv("--preloader ~/firmware/preloader.bin --vid 0e8d printgpt")
+        self.assertEqual(argv[0], "--preloader")
+        self.assertEqual(argv[1], str(Path(_test_home.name) / "firmware/preloader.bin"))
+        self.assertEqual(argv[-1], "printgpt")
+        self.assertEqual(backend.find_command_index(argv), len(argv) - 1)
+
+    def test_accepts_terminal_prefix(self) -> None:
+        argv = backend.normalize_argv("python mtk.py --debugmode r boot boot.bin")
+        self.assertEqual(argv, ["--debugmode", "r", "boot", "boot.bin"])
+
+    def test_rejects_unknown_commands(self) -> None:
+        with self.assertRaises(ValueError):
+            backend.normalize_argv("rm -rf /")
+
+    def test_requires_confirmation_for_partition_write(self) -> None:
+        argv = backend.normalize_argv("--preloader loader.bin w boot patched_boot.bin")
+        self.assertTrue(backend.command_requires_confirmation(argv))
+
+    def test_requires_confirmation_for_da_seccfg(self) -> None:
+        argv = backend.normalize_argv("da seccfg unlock")
+        self.assertTrue(backend.command_requires_confirmation(argv))
+
+    def test_read_commands_do_not_require_confirmation(self) -> None:
+        argv = backend.normalize_argv("--debugmode printgpt")
+        self.assertFalse(backend.command_requires_confirmation(argv))
+
+    def test_infers_partial_read_output_file(self) -> None:
+        argv = backend.normalize_argv("r boot ~/mtk-backup/boot.bin")
+        self.assertEqual(
+            backend.infer_output_path(argv),
+            Path(_test_home.name) / "mtk-backup/boot.bin",
+        )
+
+    def test_multi_command_requires_confirmation(self) -> None:
+        argv = backend.normalize_argv('multi "printgpt;reset"')
+        self.assertTrue(backend.command_requires_confirmation(argv))
+
+
+if __name__ == "__main__":
+    unittest.main()

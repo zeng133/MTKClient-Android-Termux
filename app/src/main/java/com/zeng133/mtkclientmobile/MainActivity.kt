@@ -132,7 +132,10 @@ private fun MtkApp() {
 
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text("MTKClient Mobile", style = MaterialTheme.typography.headlineSmall)
                 Text("Android 原生控制台 · 只读模式", color = MaterialTheme.colorScheme.secondary)
                 Card(Modifier.fillMaxWidth()) {

@@ -37,6 +37,9 @@ jobs:
         with:
           gradle-version: '9.6.0'
 
+      - name: Validate Termux backend syntax
+        run: python3 -m py_compile termux_backend/backend.py
+
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 

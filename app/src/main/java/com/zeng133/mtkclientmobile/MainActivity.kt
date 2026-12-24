@@ -133,7 +133,7 @@ private fun MtkApp() {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp),
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("MTKClient Mobile", style = MaterialTheme.typography.headlineSmall)

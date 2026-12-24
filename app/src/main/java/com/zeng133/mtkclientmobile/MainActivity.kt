@@ -53,7 +53,7 @@ private object BridgeApi {
         try {
             c.requestMethod = method
             c.connectTimeout = 2500
-            c.readTimeout = 3500
+            c.readTimeout = 10000
             c.setRequestProperty("Authorization", "Bearer " + token)
             c.setRequestProperty("Accept", "application/json")
             if (body != null) {
@@ -129,7 +129,7 @@ private fun MtkApp() {
         while (true) {
             try {
                 state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
-                message = if (state.running) "任务运行中：" + state.kind else "后端在线"
+                message = when { state.running && state.stopRequested -> "正在停止：" + state.kind; state.running -> "任务运行中：" + state.kind; else -> "后端在线" }
             } catch (_: Exception) { message = "后端未连接，请启动 Termux 后端并检查令牌。" }
             delay(1500)
         }

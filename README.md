@@ -57,24 +57,15 @@ bash ~/mtkclient-gui/stop_backend.sh
 
 ### 自动构建 APK（推荐）
 
-每次向 `gui-prototype` 分支推送提交后，GitHub Actions 会自动构建 Debug APK：
+每次向 `gui-prototype` 或 `main` 分支推送提交后，GitHub Actions 会自动构建 Debug APK：
 
 https://github.com/zeng133/MTKClient-Android-Termux/actions/workflows/android.yml
 
 构建成功后，在对应 workflow run 的 **Artifacts** 区域下载 `MTKClient-Mobile-debug`。APK 文件名为 `app-debug.apk`。
 
-构建环境固定为：
-
-- JDK 17
-- Gradle 9.6.0
-- Android Gradle Plugin 9.4.0
-- Android SDK Platform 37 / Build Tools 36.0.0
-
-也可以在 Actions 页面手动运行 **Android debug APK** workflow。
-
 ### 本地构建
 
-使用 Android Studio 打开仓库根目录，并使用 JDK 17、Gradle 9.6.0 和 Android SDK Platform 37。当前仓库尚未提交 Gradle Wrapper，因此本地需要安装并选择 Gradle 9.6.0。然后执行：
+使用 Android Studio 打开仓库根目录，并使用 JDK 17、Gradle 9.6.0 和 Android SDK Platform 36 / Build Tools 36.0.0。当前仓库尚未提交 Gradle Wrapper，因此本地需要安装并选择 Gradle 9.6.0。然后执行：
 
 ```bash
 gradle --no-daemon :app:assembleDebug

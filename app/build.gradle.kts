@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "com.zeng133.mtkclientmobile"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.zeng133.mtkclientmobile"

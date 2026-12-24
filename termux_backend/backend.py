@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import threading
 import secrets
@@ -40,10 +41,13 @@ TOKEN = TOKEN_FILE.read_text(encoding="utf-8").strip()
 lock = threading.RLock()
 logs: list[str] = []
 partitions: list[dict[str, Any]] = []
+active_process: subprocess.Popen[str] | None = None
+cancel_requested = False
 job: dict[str, Any] = {
     "kind": "空闲", "running": False, "exit_code": None,
     "started_at": None, "finished_at": None, "output_file": None,
     "size_bytes": None, "sha256": None, "error": None,
+    "cancelled": False, "stop_requested": False,
 }
 
 if PARTITIONS_FILE.exists():
@@ -91,22 +95,24 @@ def command_for(kind: str, partition: str | None = None, output: Path | None = N
     else:
         raise ValueError("不支持的操作")
 
-    shell = f"cd {shlex.quote(str(MTK_DIR))} && {shlex.join(args)}"
+    shell = f"cd {shlex.quote(str(MTK_DIR))} && exec {shlex.join(args)}"
     return [SU, "-c", shell]
 
 
 def launch(kind: str, partition: str | None = None, output: Path | None = None) -> None:
-    global job
+    global job, active_process, cancel_requested
     with lock:
         if job.get("running"):
-            raise RuntimeError("已有任务正在运行，请等待其完成")
+            raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
         logs.clear()
+        cancel_requested = False
         job = {
             "kind": "读取 GPT" if kind == "gpt" else f"备份 {partition}",
             "running": True, "exit_code": None,
             "started_at": datetime.now().isoformat(timespec="seconds"),
             "finished_at": None, "output_file": str(output) if output else None,
             "size_bytes": None, "sha256": None, "error": None,
+            "cancelled": False, "stop_requested": False,
         }
 
     try:
@@ -122,9 +128,13 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
             errors="replace",
             bufsize=1,
             env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            start_new_session=True,
         )
+        with lock:
+            active_process = proc
     except Exception as exc:
         with lock:
+            active_process = None
             job["running"] = False
             job["exit_code"] = -1
             job["finished_at"] = datetime.now().isoformat(timespec="seconds")
@@ -133,7 +143,7 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
         raise
 
     def collect() -> None:
-        global partitions
+        global partitions, active_process
         found: dict[str, dict[str, Any]] = {}
         try:
             assert proc.stdout is not None
@@ -145,7 +155,28 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
                     if item:
                         found[item["name"]] = item
             code = proc.wait()
-            if kind == "gpt" and found:
+            with lock:
+                was_cancelled = cancel_requested
+            if was_cancelled:
+                if output and output.exists():
+                    try:
+                        output.unlink()
+                        add_log("[GUI] 已删除未完成的备份文件，避免误用不完整数据。")
+                    except OSError as exc:
+                        add_log("[GUI] 无法删除未完成备份：" + str(exc))
+                add_log("[GUI] 用户已停止任务。")
+                with lock:
+                    job["running"] = False
+                    job["exit_code"] = code
+                    job["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                    job["cancelled"] = True
+                    job["stop_requested"] = False
+                    job["size_bytes"] = None
+                    job["sha256"] = None
+                    active_process = None
+                return
+
+            if kind == "gpt" and found and code == 0:
                 with lock:
                     partitions = list(found.values())
                     PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -168,23 +199,62 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
                 job["sha256"] = digest
                 if kind == "gpt" and not found and code == 0:
                     job["error"] = "程序退出但未解析到 GPT 分区记录"
+                active_process = None
         except Exception as exc:
             try:
-                proc.kill()
-            except Exception:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
                 pass
             with lock:
                 job["running"] = False
                 job["exit_code"] = -1
                 job["finished_at"] = datetime.now().isoformat(timespec="seconds")
                 job["error"] = str(exc)
+                active_process = None
             add_log("[GUI] 日志收集异常：" + str(exc))
 
     threading.Thread(target=collect, name="mtkclient-job-reader", daemon=True).start()
 
 
+def stop_current() -> None:
+    global cancel_requested
+    with lock:
+        if not job.get("running"):
+            raise RuntimeError("当前没有正在运行的任务")
+        proc = active_process
+        if proc is None:
+            raise RuntimeError("任务进程正在启动，请稍后再试")
+        if proc.poll() is not None:
+            raise RuntimeError("任务已经结束")
+        cancel_requested = True
+        job["stop_requested"] = True
+        name = job.get("kind", "当前任务")
+    add_log(f"[GUI] 收到停止请求：{name}")
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    except OSError as exc:
+        add_log("[GUI] 发送停止信号失败：" + str(exc))
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        add_log("[GUI] 任务未及时退出，发送强制终止信号。")
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, OSError):
+            try:
+                proc.kill()
+            except OSError:
+                pass
+
+
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MTKClientMobileBridge/0.1"
+    server_version = "MTKClientMobileBridge/0.2"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         return
@@ -212,11 +282,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         with lock:
             result = {
-                "ok": True,
-                "job": dict(job),
-                "partitions": list(partitions),
-                "logs": list(logs[-500:]),
-                "backup_dir": str(BACKUP_DIR),
+                "ok": True, "job": dict(job), "partitions": list(partitions),
+                "logs": list(logs[-500:]), "backup_dir": str(BACKUP_DIR),
             }
         self.send_json(200, result)
 
@@ -239,10 +306,14 @@ class Handler(BaseHTTPRequestHandler):
                     known = {p["name"] for p in partitions}
                 if name not in known:
                     raise ValueError("分区不在最近一次读取的 GPT 清单中，请先重新读取 GPT")
-                stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+                stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                 output = BACKUP_DIR / f"{name}_{stamp}.bin"
                 launch("backup", name, output)
                 self.send_json(202, {"ok": True, "message": f"已启动 {name} 只读备份", "output_file": str(output)})
+                return
+            if self.path == "/api/stop":
+                stop_current()
+                self.send_json(202, {"ok": True, "message": "已发送停止信号"})
                 return
             self.send_json(404, {"ok": False, "error": "接口不存在"})
         except Exception as exc:

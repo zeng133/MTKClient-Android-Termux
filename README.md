@@ -102,6 +102,16 @@ Termux 文档：https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent
 
 - `POST /api/connect`：运行 `printgpt`
 - `POST /api/backup`：运行 `r <partition> <output>`
+- `POST /api/stop`：停止当前 MTKClient 任务（GPT 读取或分区备份）
 - `GET /api/state`：查询状态、分区和日志
+
+## 停止当前任务
+
+App 在 GPT 读取或分区备份运行期间会启用红色「停止」按钮。点击后，后端通过 Root 向本次 MTKClient 独立进程组发送终止信号；若进程未及时退出，会在短暂等待后强制终止。
+
+- 停止只针对当前 MTKClient 任务，不会退出 Termux 或停止后端服务。
+- 被停止的备份会删除本次未完成的输出文件，避免将不完整镜像误认为有效备份。
+- 日志和任务状态会标记为「用户已停止」。
+- 请勿在设备正在执行其他关键操作时反复点击；停止信号发出后等待状态更新。
 
 不包含写入、擦除、解锁、格式化或刷写 API。后端绑定回环地址并要求随机令牌。仍应仅在可信设备上安装和使用。

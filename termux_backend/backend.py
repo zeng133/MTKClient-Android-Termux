@@ -54,7 +54,7 @@ if PARTITIONS_FILE.exists():
 
 
 def add_log(line: str) -> None:
-    line = line.rstrip("\\r\\n")
+    line = line.rstrip("\r\n")
     if not line:
         return
     with lock:
@@ -65,7 +65,7 @@ def add_log(line: str) -> None:
 
 def parse_partition_line(line: str) -> dict[str, Any] | None:
     match = re.match(
-        r"^\\s*([A-Za-z0-9_.-]+):\\s+Offset\\s+(0x[0-9a-fA-F]+),\\s+Length\\s+(0x[0-9a-fA-F]+)",
+        r"^\s*([A-Za-z0-9_.-]+):\s+Offset\s+(0x[0-9a-fA-F]+),\s+Length\s+(0x[0-9a-fA-F]+)",
         line,
     )
     if not match:
@@ -138,7 +138,7 @@ def launch(kind: str, partition: str | None = None, output: Path | None = None) 
         try:
             assert proc.stdout is not None
             for raw in proc.stdout:
-                line = raw.rstrip("\\r\\n")
+                line = raw.rstrip("\r\n")
                 add_log(line)
                 if kind == "gpt":
                     item = parse_partition_line(line)

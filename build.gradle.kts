@@ -1,4 +1,8 @@
 buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
     dependencies {
         // AGP 9.x already supplies built-in Kotlin; pin its KGP runtime to the
         // same version as the Compose compiler plugin below.

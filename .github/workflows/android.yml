@@ -5,6 +5,7 @@ on:
     branches:
       - gui-prototype
       - main
+      - 'feature/**'
   workflow_dispatch:
 
 permissions:

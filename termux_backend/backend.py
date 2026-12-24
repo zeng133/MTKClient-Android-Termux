@@ -147,6 +147,12 @@ def find_command_index(argv: list[str]) -> int:
             index += 1
         elif item in GLOBAL_SWITCH_OPTIONS:
             index += 1
+        elif item == "--serialport":
+            # argparse defines this option with nargs='?', so its value is optional.
+            if index + 1 < len(argv) and not argv[index + 1].startswith("--") and argv[index + 1] not in COMMANDS:
+                index += 2
+            else:
+                index += 1
         elif item in GLOBAL_VALUE_OPTIONS:
             index += 2
         else:

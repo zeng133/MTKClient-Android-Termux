@@ -226,12 +226,35 @@ def infer_output_path(argv: list[str]) -> Path | None:
     command = argv[index]
     tail = argv[index + 1:]
     value: str | None = None
+
     if command == "r" and len(tail) >= 2:
         value = tail[1]
     elif command in {"rf", "footer"} and tail:
         value = tail[0]
     elif command in {"rs", "ro"} and len(tail) >= 3:
         value = tail[2]
+    elif command in {"dumpbrom", "dumpsram", "dumppreloader", "peek"}:
+        for i, item in enumerate(tail):
+            if item == "--filename" and i + 1 < len(tail):
+                value = tail[i + 1]
+                break
+            if item.startswith("--filename="):
+                value = item.split("=", 1)[1]
+                break
+    elif command == "da" and tail:
+        sub = tail[0]
+        subargs = tail[1:]
+        if sub == "peek":
+            for i, item in enumerate(subargs):
+                if item == "--filename" and i + 1 < len(subargs):
+                    value = subargs[i + 1]
+                    break
+                if item.startswith("--filename="):
+                    value = item.split("=", 1)[1]
+                    break
+        elif sub == "rpmb" and subargs and subargs[0] == "r":
+            value = subargs[1] if len(subargs) > 1 and not subargs[1].startswith("--") else "rpmb.bin"
+
     if not value or "," in value or value.startswith("-"):
         return None
     path = Path(value)

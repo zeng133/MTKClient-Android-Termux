@@ -294,6 +294,8 @@ def infer_output_path(argv: list[str]) -> Path | None:
                 if item.startswith("--filename="):
                     value = item.split("=", 1)[1]
                     break
+        elif sub == "rpmb" and subargs and subargs[0] == "r":
+            value = subargs[1] if len(subargs) > 1 and not subargs[1].startswith("--") else str(Path("logs") / "rpmb")
     if not value or "," in value or value.startswith("-"):
         return None
     path = Path(value)
@@ -548,6 +550,14 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                     active_process = None
                 if was_cancelled or final_code != 0:
                     failed_command = label
+                    if final_code != 0:
+                        failed_output = infer_output_path(argv)
+                        if failed_output is not None and failed_output.is_file():
+                            try:
+                                failed_output.unlink()
+                                add_log("[GUI] 已清理失败命令的未完成文件：" + failed_output.name)
+                            except OSError as exc:
+                                add_log("[GUI] 清理失败命令输出时出错：" + str(exc))
                     break
 
             with lock:
@@ -713,8 +723,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/upload":
             try:
-                from urllib.parse import unquote
-                raw_name = unquote(self.headers.get("X-File-Name", "upload.bin"))
+                from urllib.parse import unquote_plus
+                raw_name = unquote_plus(self.headers.get("X-File-Name", "upload.bin"))
                 name = Path(raw_name).name
                 name = re.sub(r"[^A-Za-z0-9_. -]", "_", name)[:160]
                 if not name or name in {".", ".."}:

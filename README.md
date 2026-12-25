@@ -82,11 +82,13 @@ APK 输出位置：
 - **读取（Read partition(s)）**：GPT 分区列表、全选、Dump GPT、读取多个选定分区；另有 User flash、Preloader/Boot1、Boot2 和 RPMB 快捷读取。
 - **写入（Write partition(s)）**：按 GPT 分区选择镜像文件，支持从 Android 系统文件选择器导入镜像到 Termux；Flash Tools 中提供 User、Boot1、Boot2、RPMB 整区写入入口。
 - **擦除（Erase partition(s)）**：选择多个 GPT 分区批量擦除，并提供 Preloader/Boot1、Boot2、RPMB 专用入口。
-- **Flash Tools**：整区读取/写入、Bootloader Lock/Unlock。
-- **Keys**：调用原版 DA 密钥生成流程，运行输出在页面日志中显示。
-- **Debug Log**：实时显示 MTKClient 输出，并列出备份文件；可用 Android「创建文件」界面导出备份。
-- **连接设置**：DA Loader、Preloader、IoT 和 Serial Port 参数。
+- **Flash Tools**：整区读取/写入、Bootloader Lock/Unlock，以及按字节偏移读取/写入、按扇区偏移擦除。
+- **Keys**：调用原版 DA 密钥生成流程，提取 RPMB/FDE 等密钥信息；新生成的 `hwparam.json` 会复制到备份目录，支持从 App 导出。
+- **Debug Log**：实时显示 MTKClient 输出，显示当前命令和整批进度，解析真实 CLI 字节进度，并列出备份文件；可用 Android「创建文件」界面导出。
+- **连接设置**：DA Loader、Preloader、IoT、Serial Port 参数及深浅色主题；芯片型号、HW Code、BROM/Preloader/DA 模式从 MTKClient 实际日志中提取。
 - **高级命令**：保留完整 mtk.py / stage2.py 命令控制台，供未制作表单的高级功能使用。
+
+> 与原版 Qt GUI 的差异：Android 版采用 Compose 界面和独立 MTKClient 子进程执行任务，不复用原版 Qt 中常驻的 DaHandler/DA 会话。每项操作会重新运行 CLI 并重新连接设备；这保留了命令能力，但连接节奏可能与桌面原版不同。Serial Port 当前由用户手动填写设备路径，尚未复刻 Qt 的 PySerial 端口枚举对话框。芯片/连接状态仅在 MTKClient 日志报告后显示，实际支持的操作仍由芯片、BROM/Preloader/DA 阶段和 Loader 决定。
 
 ### Android 文件交互
 

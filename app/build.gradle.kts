@@ -42,6 +42,7 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc06")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
     implementation("androidx.compose.foundation:foundation")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

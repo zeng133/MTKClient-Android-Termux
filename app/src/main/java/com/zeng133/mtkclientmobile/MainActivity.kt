@@ -532,13 +532,12 @@ private fun MtkApp() {
                                 Text("深色")
                             }
                             OutlinedTextField(
-                                    value = serialPort,
-                                    onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
-                                    modifier = Modifier.weight(1f),
-                                    singleLine = true,
-                                    label = { Text("Serial Port（可选）") }
-                                )
-                            }
+                                value = serialPort,
+                                onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = { Text("Serial Port（可选）") }
+                            )
                         }
                     }
                 }

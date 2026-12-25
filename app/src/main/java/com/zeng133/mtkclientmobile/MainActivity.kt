@@ -42,6 +42,13 @@ class MainActivity : ComponentActivity() {
 
 private data class Part(val name: String, val offset: String, val length: String, val bytes: Long)
 private data class RemoteFile(val name: String, val path: String, val bytes: Long)
+private data class DeviceInfo(
+    val chip: String = "",
+    val hwcode: String = "",
+    val mode: String = "",
+    val security: String = "",
+    val stage: String = ""
+)
 private data class State(
     val running: Boolean = false,
     val kind: String = "空闲",
@@ -51,6 +58,9 @@ private data class State(
     val step: Int = 0,
     val totalSteps: Int = 0,
     val progress: Int = 0,
+    val currentProgress: Int = 0,
+    val progressText: String = "",
+    val device: DeviceInfo = DeviceInfo(),
     val parts: List<Part> = emptyList(),
     val logs: List<String> = emptyList(),
     val backups: List<RemoteFile> = emptyList(),
@@ -86,6 +96,14 @@ private object BridgeApi {
     fun state(token: String): State {
         val j = request("/api/state", token, "GET")
         val job = j.optJSONObject("job") ?: JSONObject()
+        val deviceJson = j.optJSONObject("device") ?: JSONObject()
+        val device = DeviceInfo(
+            chip = deviceJson.optString("chip"),
+            hwcode = deviceJson.optString("hwcode"),
+            mode = deviceJson.optString("mode"),
+            security = deviceJson.optString("security"),
+            stage = deviceJson.optString("stage")
+        )
         val a = j.optJSONArray("partitions") ?: JSONArray()
         val parts = buildList {
             for (i in 0 until a.length()) {
@@ -113,6 +131,9 @@ private object BridgeApi {
             step = job.optInt("step"),
             totalSteps = job.optInt("total_steps"),
             progress = job.optInt("progress"),
+            currentProgress = job.optInt("current_progress"),
+            progressText = job.optString("progress_text"),
+            device = device,
             parts = parts,
             logs = logs,
             backups = files("backup_files"),
@@ -441,6 +462,18 @@ private fun MtkApp() {
                             Text("设备连接", style = MaterialTheme.typography.titleSmall)
                             Text(message, style = MaterialTheme.typography.bodySmall, color = if (message.contains("在线")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
                         }
+                        val deviceSummary = listOfNotNull(
+                            state.device.chip.takeIf { it.isNotBlank() }?.let { "芯片 $it" },
+                            state.device.hwcode.takeIf { it.isNotBlank() }?.let { "HW $it" },
+                            state.device.mode.takeIf { it.isNotBlank() }?.let { "模式 $it" },
+                            state.device.stage.takeIf { it.isNotBlank() },
+                            state.device.security.takeIf { it.isNotBlank() }
+                        )
+                        Text(
+                            if (deviceSummary.isEmpty()) "设备信息：等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                         OutlinedTextField(
                             value = token,
                             onValueChange = { token = it; prefs.edit().putString("token", it).apply() },
@@ -513,8 +546,15 @@ private fun MtkApp() {
                 if (state.running) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps, style = MaterialTheme.typography.bodySmall)
+                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · 总进度 " + state.progress + "%", style = MaterialTheme.typography.bodySmall)
                             LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                            if (state.currentProgress > 0 || state.progressText.isNotBlank()) {
+                                Text("当前读写进度 " + state.currentProgress + "%", style = MaterialTheme.typography.labelSmall)
+                                LinearProgressIndicator(progress = { state.currentProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                                if (state.progressText.isNotBlank()) {
+                                    Text(state.progressText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }

@@ -32,10 +32,15 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import androidx.compose.ui.state.ToggleableState
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
+import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.TabRow as MiuixTabRow
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -212,6 +217,53 @@ private object TermuxCommand {
         }
         context.startService(intent)
     }
+}
+
+@Composable
+private fun Checkbox(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    MiuixCheckbox(
+        state = if (checked) ToggleableState.On else ToggleableState.Off,
+        onClick = onCheckedChange?.let { callback -> { callback(!checked) } },
+        modifier = modifier,
+        enabled = enabled
+    )
+}
+
+@Composable
+private fun Switch(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    MiuixSwitch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled
+    )
+}
+
+@Composable
+private fun LinearProgressIndicator(
+    progress: () -> Float,
+    modifier: Modifier = Modifier
+) {
+    MiuixLinearProgressIndicator(progress = progress, modifier = modifier)
+}
+
+@Composable
+private fun HorizontalDivider(
+    modifier: Modifier = Modifier,
+    thickness: androidx.compose.ui.unit.Dp = 1.dp,
+    color: androidx.compose.ui.graphics.Color = MiuixTheme.colorScheme.outline
+) {
+    MiuixHorizontalDivider(modifier = modifier, thickness = thickness, color = color)
 }
 
 private enum class Page(val title: String) {

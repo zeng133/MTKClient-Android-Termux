@@ -633,8 +633,6 @@ private fun MtkApp() {
                         onImportLoader = { importFor("loader") },
                         preloaderPath = preloaderPath,
                         loaderPath = loaderPath,
-                        iot = iot,
-                        onIotChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() },
                         serialPort = serialPort,
                         onSerialPortChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
                         enabled = token.isNotBlank() && !state.running && !busy
@@ -910,8 +908,6 @@ private fun DeviceDashboard(
     onImportLoader: () -> Unit,
     preloaderPath: String,
     loaderPath: String,
-    iot: Boolean,
-    onIotChange: (Boolean) -> Unit,
     serialPort: String,
     onSerialPortChange: (String) -> Unit,
     enabled: Boolean
@@ -1017,12 +1013,6 @@ private fun DeviceDashboard(
                     if (loaderPath.isNotBlank()) {
                         Text("DA Loader：" + loaderPath, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                     }
-                    SwitchPreference(
-                        title = "IoT 模式",
-                        summary = "连接设备时附加 IoT 参数",
-                        checked = iot,
-                        onCheckedChange = onIotChange
-                    )
                     MiuixTextField(
                         value = serialPort,
                         onValueChange = onSerialPortChange,

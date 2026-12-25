@@ -606,9 +606,8 @@ private fun MtkApp() {
                 }
             }
         }
-    }
 
-    if (showConfirm) {
+        if (showConfirm) {
         AlertDialog(
             onDismissRequest = {
                 showConfirm = false
@@ -655,6 +654,7 @@ private fun MtkApp() {
                 }) { Text("取消") }
             }
         )
+        }
     }
 }
 

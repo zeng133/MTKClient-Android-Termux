@@ -79,6 +79,18 @@ class CommandParserTests(unittest.TestCase):
             backend.launch_sequence([f"r boot {target}"], "GUI read")
         self.assertEqual(target.read_bytes(), b"do-not-overwrite")
 
+    def test_stopping_batch_removes_only_active_partial_output(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            completed = root / "completed_partition.bin"
+            active_partial = root / "active_partial.bin"
+            completed.write_bytes(b"complete")
+            active_partial.write_bytes(b"partial")
+            backend.remove_partial_output(active_partial, "停止的未完成")
+            self.assertTrue(completed.is_file())
+            self.assertEqual(completed.read_bytes(), b"complete")
+            self.assertFalse(active_partial.exists())
+
     def test_publish_hwparam_copies_new_file_to_backup_directory(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

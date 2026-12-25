@@ -512,6 +512,17 @@ def launch_simple(kind: str, argv: list[str], output: Path | None = None, persis
     launch_argv(argv, kind, output=output, persist_gpt=persist_gpt)
 
 
+def remove_partial_output(output: Path | None, reason: str = "未完成") -> None:
+    """Remove only the active command's partial output, never completed batch files."""
+    if output is None or not output.is_file():
+        return
+    try:
+        output.unlink()
+        add_log(f"[GUI] 已清理{reason}文件：{output.name}")
+    except OSError as exc:
+        add_log(f"[GUI] 无法清理{reason}文件 {output.name}：{exc}")
+
+
 def publish_hwparam(previous_mtime_ns: int | None = None) -> Path | None:
     """Copy a newly generated DA hwparam.json into the user-visible backup directory."""
     source = MTK_DIR / "hwparam.json"
@@ -569,6 +580,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
         found: dict[str, dict[str, Any]] = {}
         final_code = 0
         failed_command = ""
+        active_output: Path | None = None
         try:
             for index, argv in enumerate(commands, start=1):
                 with lock:
@@ -579,6 +591,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                     job["progress_text"] = ""
                     job["progress"] = int(((index - 1) / len(commands)) * 100)
                 label = shlex.join(argv)
+                active_output = infer_output_path(argv)
                 add_log(f"[GUI] [{index}/{len(commands)}] {label}")
                 cmd_index = find_command_index(argv)
                 is_key_generation = (
@@ -626,28 +639,21 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                         outputs.append(generated)
                 if was_cancelled or final_code != 0:
                     failed_command = label
-                    if final_code != 0:
-                        failed_output = infer_output_path(argv)
-                        if failed_output is not None and failed_output.is_file():
-                            try:
-                                failed_output.unlink()
-                                add_log("[GUI] 已清理失败命令的未完成文件：" + failed_output.name)
-                            except OSError as exc:
-                                add_log("[GUI] 清理失败命令输出时出错：" + str(exc))
+                    remove_partial_output(
+                        active_output,
+                        "用户停止的未完成" if was_cancelled else "失败命令的未完成",
+                    )
                     break
+
+                # This command has completed successfully. Its output is now a
+                # valid completed batch file and must survive a later Stop action.
+                active_output = None
 
             with lock:
                 was_cancelled = cancel_requested
 
             if was_cancelled:
-                for output in outputs:
-                    if output.exists() and output.is_file():
-                        try:
-                            output.unlink()
-                            add_log("[GUI] 已删除未完成文件：" + output.name)
-                        except OSError as exc:
-                            add_log("[GUI] 无法删除未完成文件：" + str(exc))
-                add_log("[GUI] 用户已停止任务。")
+                add_log("[GUI] 用户已停止任务；之前已完成的文件已保留。")
             elif final_code == 0:
                 if found:
                     with lock:

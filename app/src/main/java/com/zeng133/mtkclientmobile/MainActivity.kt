@@ -37,6 +37,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -44,6 +45,8 @@ import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.TopAppBar as MiuixTopAppBar
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
@@ -66,6 +69,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -379,7 +383,7 @@ private fun MtkApp() {
     var preloaderPath by remember { mutableStateOf(prefs.getString("preloader", "") ?: "") }
     var serialPort by remember { mutableStateOf(prefs.getString("serial_port", "") ?: "") }
     var iot by remember { mutableStateOf(prefs.getBoolean("iot", false)) }
-    var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "System") ?: "System") }
     var showConnectionSettings by remember { mutableStateOf(false) }
     var pendingUploadTarget by remember { mutableStateOf("") }
     var pendingDownloadName by remember { mutableStateOf("") }
@@ -576,17 +580,21 @@ private fun MtkApp() {
         }
     }
 
-    val miuixThemeController = remember(darkMode) {
-        ThemeController(if (darkMode) ColorSchemeMode.Dark else ColorSchemeMode.Light)
+    val selectedThemeMode = runCatching { ColorSchemeMode.valueOf(themeMode) }.getOrDefault(ColorSchemeMode.System)
+    val miuixThemeController = remember(themeMode) {
+        ThemeController(selectedThemeMode)
     }
+    val scrollBehavior = MiuixScrollBehavior()
 
     MiuixTheme(controller = miuixThemeController) {
         MiuixScaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MiuixTheme.colorScheme.background,
             topBar = {
-                MiuixSmallTopAppBar(
+                MiuixTopAppBar(
                     title = page.title,
+                    largeTitle = page.title,
+                    scrollBehavior = scrollBehavior,
                     actions = {
                         if (state.running) {
                             MiuixButton(
@@ -628,6 +636,7 @@ private fun MtkApp() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(scaffoldPadding)
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
@@ -815,10 +824,10 @@ private fun MtkApp() {
                         )
                         Page.MORE -> MorePage(
                             onOpen = { page = it },
-                            darkMode = darkMode,
-                            onDarkModeChange = {
-                                darkMode = it
-                                prefs.edit().putBoolean("dark_mode", it).apply()
+                            themeMode = themeMode,
+                            onThemeModeChange = {
+                                themeMode = it
+                                prefs.edit().putString("theme_mode", it).apply()
                             },
                             iot = iot,
                             onIotChange = {
@@ -1892,35 +1901,39 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
 @Composable
 private fun MorePage(
     onOpen: (Page) -> Unit,
-    darkMode: Boolean,
-    onDarkModeChange: (Boolean) -> Unit,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     iot: Boolean,
     onIotChange: (Boolean) -> Unit
 ) {
+    val themeOptions = listOf("跟随系统", "浅色", "深色")
+    val themeValues = listOf("System", "Light", "Dark")
+    val selectedThemeIndex = themeValues.indexOf(themeMode).coerceAtLeast(0)
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("设置", style = MiuixTheme.textStyles.title2)
-        Text("外观与连接", style = MiuixTheme.textStyles.subtitle)
+        Text("外观", style = MiuixTheme.textStyles.subtitle)
         MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-            Column {
-                SwitchPreference(
-                    title = "深色模式",
-                    summary = "切换应用明暗主题",
-                    checked = darkMode,
-                    onCheckedChange = onDarkModeChange
-                )
-                HorizontalDivider()
-                SwitchPreference(
-                    title = "IoT 模式",
-                    summary = "后续 MTKClient 连接使用 IoT 参数",
-                    checked = iot,
-                    onCheckedChange = onIotChange
-                )
-            }
+            OverlayDropdownPreference(
+                title = "主题模式",
+                summary = "控制应用的明暗外观",
+                items = themeOptions,
+                selectedIndex = selectedThemeIndex,
+                onSelectedIndexChange = { index -> themeValues.getOrNull(index)?.let(onThemeModeChange) }
+            )
         }
-        Text("功能", style = MiuixTheme.textStyles.subtitle)
+        Text("连接", style = MiuixTheme.textStyles.subtitle)
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+            SwitchPreference(
+                title = "IoT 模式",
+                summary = "后续 MTKClient 连接使用 IoT 参数",
+                checked = iot,
+                onCheckedChange = onIotChange
+            )
+        }
+        Text("功能工具", style = MiuixTheme.textStyles.subtitle)
         MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
             Column {
                 ArrowPreference(
@@ -1963,6 +1976,7 @@ private fun MorePage(
         }
     }
 }
+
 private fun queryDisplayName(context: Context, uri: Uri): String {
     val cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
     return cursor?.use {

@@ -615,11 +615,26 @@ private fun MtkApp() {
                             beginCommands("擦除 " + area, listOf(command))
                         },
                         lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
-                        unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) }
+                        unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) },
+                        runReadOffset = { offset, length, area ->
+                            val output = state.backupDir + "/offset_" + System.currentTimeMillis() + ".bin"
+                            beginCommands("按偏移读取", listOf("ro " + offset + " " + length + " " + quoteArg(output) + " --parttype " + area))
+                        },
+                        runWriteOffset = { offset, length, file, area ->
+                            beginCommands("按偏移写入", listOf("wo " + offset + " " + length + " " + quoteArg(file) + " --parttype " + area))
+                        },
+                        runEraseOffset = { sector, count, area ->
+                            beginCommands("按扇区擦除", listOf("ess " + sector + " " + count + " --parttype " + area))
+                        }
                     )
                     Page.KEYS -> KeysPage(
-                        state, enabled = token.isNotBlank() && !state.running && !busy,
-                        generate = { beginCommands("生成密钥", listOf("da generatekeys")) }
+                        state,
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        generate = { beginCommands("生成密钥", listOf("da generatekeys")) },
+                        onExport = { name ->
+                            pendingDownloadName = name
+                            createDocument.launch(name)
+                        }
                     )
                     Page.COMMAND -> CommandPage(
                         commandLine, { commandLine = it },
@@ -897,8 +912,18 @@ private fun FlashToolsPage(
     quickWrite: (String, String) -> Unit,
     eraseArea: (String) -> Unit,
     lock: () -> Unit,
-    unlock: () -> Unit
+    unlock: () -> Unit,
+    runReadOffset: (String, String, String) -> Unit,
+    runWriteOffset: (String, String, String, String) -> Unit,
+    runEraseOffset: (String, String, String) -> Unit
 ) {
+    var offsetArea by remember { mutableStateOf("user") }
+    var readOffsetValue by remember { mutableStateOf("0x0") }
+    var readLengthValue by remember { mutableStateOf("0x200") }
+    var writeOffsetValue by remember { mutableStateOf("0x0") }
+    var writeLengthValue by remember { mutableStateOf("0x200") }
+    var eraseStartSector by remember { mutableStateOf("0x0") }
+    var eraseSectorCount by remember { mutableStateOf("1") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Read flash", style = MaterialTheme.typography.titleMedium)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -959,11 +984,80 @@ private fun FlashToolsPage(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             ) { Text("Unlock bootloader") }
         }
+        HorizontalDivider()
+        Text("Offset Tools", style = MaterialTheme.typography.titleMedium)
+        var areaMenu by remember { mutableStateOf(false) }
+        Box {
+            OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("存储区域：$offsetArea")
+            }
+            DropdownMenu(expanded = areaMenu, onDismissRequest = { areaMenu = false }) {
+                listOf("user", "boot1", "boot2").forEach { area ->
+                    DropdownMenuItem(text = { Text(area) }, onClick = { offsetArea = area; areaMenu = false })
+                }
+            }
+        }
+        Text("Read at offset", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = readOffsetValue, onValueChange = { readOffsetValue = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始字节偏移") }
+        )
+        OutlinedTextField(
+            value = readLengthValue, onValueChange = { readLengthValue = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("读取长度（字节）") }
+        )
+        OutlinedButton(
+            enabled = enabled && readOffsetValue.isNotBlank() && readLengthValue.isNotBlank(),
+            onClick = { runReadOffset(readOffsetValue, readLengthValue, offsetArea) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Read offset") }
+
+        HorizontalDivider()
+        Text("Write at offset", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = writeOffsetValue, onValueChange = { writeOffsetValue = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始字节偏移") }
+        )
+        OutlinedTextField(
+            value = writeLengthValue, onValueChange = { writeLengthValue = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("写入长度（字节）") }
+        )
+        OutlinedTextField(
+            value = writeFiles["__flash_offset"] ?: "",
+            onValueChange = { updateFile("__flash_offset", it) },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("输入镜像路径") }
+        )
+        OutlinedButton(enabled = enabled, onClick = { importFile("offset") }, modifier = Modifier.fillMaxWidth()) {
+            Text("从手机选择写入镜像")
+        }
+        Button(
+            enabled = enabled && !writeFiles["__flash_offset"].isNullOrBlank() && writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank(),
+            onClick = { runWriteOffset(writeOffsetValue, writeLengthValue, writeFiles["__flash_offset"] ?: "", offsetArea) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Write offset") }
+
+        HorizontalDivider()
+        Text("Erase at offset", style = MaterialTheme.typography.titleSmall)
+        OutlinedTextField(
+            value = eraseStartSector, onValueChange = { eraseStartSector = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始扇区") }
+        )
+        OutlinedTextField(
+            value = eraseSectorCount, onValueChange = { eraseSectorCount = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("扇区数量") }
+        )
+        Button(
+            enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
+            onClick = { runEraseOffset(eraseStartSector, eraseSectorCount, offsetArea) },
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Erase sectors") }
+        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
 }
 
 @Composable
-private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit) {
+private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExport: (String) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Keys", style = MaterialTheme.typography.titleMedium)
         Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
@@ -985,6 +1079,11 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit) {
                         }
                     }
                 }
+            }
+        }
+        state.backups.filter { it.name.startsWith("hwparam_") && it.name.endsWith(".json") }.firstOrNull()?.let { file ->
+            OutlinedButton(enabled = enabled, onClick = { onExport(file.name) }, modifier = Modifier.fillMaxWidth()) {
+                Text("导出 hwparam.json · " + formatSize(file.bytes))
             }
         }
         Text("最近日志", style = MaterialTheme.typography.titleSmall)

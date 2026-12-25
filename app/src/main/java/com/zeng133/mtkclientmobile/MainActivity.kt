@@ -648,152 +648,56 @@ private fun MtkApp() {
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MiuixCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(0.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("设备连接", style = MiuixTheme.textStyles.subtitle)
-                            Text(
-                                if (message.contains("在线")) "在线" else if (state.running) "执行中" else "未连接",
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = when {
-                                    state.running -> MiuixTheme.colorScheme.primary
-                                    message.contains("在线") -> MiuixTheme.colorScheme.primary
-                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                if (page == Page.DEVICE) {
+                    DeviceDashboard(
+                        state = state,
+                        token = token,
+                        onTokenChange = { token = it; prefs.edit().putString("token", it).apply() },
+                        message = message,
+                        onStartBackend = {
+                            try {
+                                TermuxCommand.start(context)
+                                message = "已请求启动 Termux 后端。"
+                            } catch (e: Exception) {
+                                message = "启动失败：" + e.message
+                            }
+                        },
+                        onTestConnection = {
+                            scope.launch {
+                                try {
+                                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                    message = "后端在线"
+                                } catch (e: Exception) {
+                                    message = "连接失败：" + e.message
                                 }
-                            )
-                        }
-                        val deviceSummary = listOfNotNull(
-                            state.device.chip.takeIf { it.isNotBlank() }?.let { "芯片 $it" },
-                            state.device.hwcode.takeIf { it.isNotBlank() }?.let { "HW $it" },
-                            state.device.mode.takeIf { it.isNotBlank() }?.let { "模式 $it" },
-                            state.device.stage.takeIf { it.isNotBlank() },
-                            state.device.security.takeIf { it.isNotBlank() }
-                        )
-                        Text(
-                            if (deviceSummary.isEmpty()) "等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                            maxLines = 2
-                        )
-                        MiuixTextField(
-                            value = token,
-                            onValueChange = { token = it; prefs.edit().putString("token", it).apply() },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = "Termux 访问令牌"
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    try {
-                                        TermuxCommand.start(context)
-                                        message = "已请求启动 Termux 后端。"
-                                    } catch (e: Exception) {
-                                        message = "启动失败：" + e.message
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("启动后端", style = MiuixTheme.textStyles.body2) }
-                            MiuixButton(
-                                enabled = token.isNotBlank(),
-                                onClick = {
-                                    scope.launch {
-                                        try {
-                                            state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
-                                            message = "后端在线"
-                                        } catch (e: Exception) {
-                                            message = "连接失败：" + e.message
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                                colors = MiuixButtonDefaults.buttonColorsPrimary()
-                            ) { Text("测试连接", style = MiuixTheme.textStyles.body2) }
-                            MiuixButton(
-                                enabled = !state.running && token.isNotBlank(),
-                                onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
-                                            message = "正在读取设备 GPT，请连接并触发 Preloader。"
-                                        } catch (e: Exception) {
-                                            message = "读取 GPT 失败：" + e.message
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("连接 GPT", style = MiuixTheme.textStyles.body2) }
-                        }
-                        MiuixTextButton(
-                            text = if (showConnectionSettings) "收起连接参数" else "展开连接参数",
-                            onClick = { showConnectionSettings = !showConnectionSettings },
-                            modifier = Modifier.align(Alignment.Start)
-                        )
-                        if (showConnectionSettings) {
-                            HorizontalDivider()
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = { importFor("preloader") },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("选择 Preloader", style = MiuixTheme.textStyles.body2) }
-                                OutlinedButton(
-                                    onClick = { importFor("loader") },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("选择 DA Loader", style = MiuixTheme.textStyles.body2) }
                             }
-                            if (preloaderPath.isNotBlank()) {
-                                Text("Preloader：$preloaderPath", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                        },
+                        onConnectDevice = {
+                            scope.launch {
+                                busy = true
+                                try {
+                                    withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
+                                    message = "正在读取设备 GPT，请连接并触发 Preloader。"
+                                } catch (e: Exception) {
+                                    message = "读取 GPT 失败：" + e.message
+                                } finally {
+                                    busy = false
+                                }
                             }
-                            if (loaderPath.isNotBlank()) {
-                                Text("DA Loader：$loaderPath", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Checkbox(checked = iot, onCheckedChange = {
-                                    iot = it
-                                    prefs.edit().putBoolean("iot", it).apply()
-                                })
-                                Text("IoT 模式", style = MiuixTheme.textStyles.body2)
-                                Spacer(Modifier.weight(1f))
-                                Text("深色", style = MiuixTheme.textStyles.body2)
-                                Switch(checked = darkMode, onCheckedChange = {
-                                    darkMode = it
-                                    prefs.edit().putBoolean("dark_mode", it).apply()
-                                })
-                            }
-                            MiuixTextField(
-                                value = serialPort,
-                                onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                label = "Serial Port（可选）"
-                            )
-                        }
-                    }
-                }
-
+                        },
+                        showConnectionSettings = showConnectionSettings,
+                        onToggleConnectionSettings = { showConnectionSettings = !showConnectionSettings },
+                        onImportPreloader = { importFor("preloader") },
+                        onImportLoader = { importFor("loader") },
+                        preloaderPath = preloaderPath,
+                        loaderPath = loaderPath,
+                        iot = iot,
+                        onIotChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() },
+                        serialPort = serialPort,
+                        onSerialPortChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
+                        enabled = token.isNotBlank() && !state.running && !busy
+                    )
+                } else {
                 if (state.running) {
                     MiuixCard(
                         modifier = Modifier.fillMaxWidth(),
@@ -839,6 +743,7 @@ private fun MtkApp() {
                         .fillMaxWidth()
                 ) {
                     when (page) {
+                        Page.DEVICE -> Unit
                         Page.READ -> ReadPage(
                             state, selectedRead, { selectedRead = it }, dumpGpt, { dumpGpt = it },
                             enabled = token.isNotBlank() && !state.running && !busy,
@@ -951,6 +856,7 @@ private fun MtkApp() {
                         style = MiuixTheme.textStyles.footnote2,
                         color = if (state.running) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
+                }
                 }
             }
         }

@@ -420,7 +420,7 @@ private fun MtkApp() {
     var serialPort by remember { mutableStateOf(prefs.getString("serial_port", "") ?: "") }
     var iot by remember { mutableStateOf(prefs.getBoolean("iot", false)) }
     var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
-    var showConnectionSettings by remember { mutableStateOf(true) }
+    var showConnectionSettings by remember { mutableStateOf(false) }
     var pendingUploadTarget by remember { mutableStateOf("") }
     var pendingDownloadName by remember { mutableStateOf("") }
     var pendingCommands by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -619,19 +619,23 @@ private fun MtkApp() {
     val miuixThemeController = remember(darkMode) {
         ThemeController(if (darkMode) ColorSchemeMode.Dark else ColorSchemeMode.Light)
     }
-    MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
-        MiuixTheme(controller = miuixThemeController) {
-        Surface(Modifier.fillMaxSize(), color = MiuixTheme.colorScheme.background) {
-            Column(
-                Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+
+    MiuixTheme(controller = miuixThemeController) {
+        MiuixScaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MiuixTheme.colorScheme.background,
+            topBar = {
                 MiuixSmallTopAppBar(
                     title = "MTKClient Mobile",
-                    subtitle = if (message.isBlank()) "Termux 后端" else message,
+                    subtitle = when {
+                        state.running && state.stopRequested -> "正在停止 · ${state.kind}"
+                        state.running -> "正在执行 · ${state.kind}"
+                        message.contains("在线") -> "Termux 后端已连接"
+                        else -> "Termux 后端未连接"
+                    },
                     actions = {
                         if (state.running) {
-                            Button(
+                            MiuixButton(
                                 enabled = !state.stopRequested,
                                 onClick = {
                                     scope.launch {
@@ -643,17 +647,79 @@ private fun MtkApp() {
                                         }
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
-                            ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                                colors = MiuixButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.error,
+                                    contentColor = MiuixTheme.colorScheme.onError
+                                )
+                            ) {
+                                Text(if (state.stopRequested) "停止中" else "停止")
+                            }
                         }
                     }
                 )
-
-                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            },
+            bottomBar = {
+                MiuixNavigationBar(
+                    color = MiuixTheme.colorScheme.surface,
+                    mode = NavigationBarDisplayMode.IconAndText
+                ) {
+                    MiuixNavDestination(
+                        label = "读取",
+                        symbol = MiuixIcons.Symbol.Read,
+                        selected = page == Page.READ,
+                        onClick = { page = Page.READ }
+                    )
+                    MiuixNavDestination(
+                        label = "写入",
+                        symbol = MiuixIcons.Symbol.Edit,
+                        selected = page == Page.WRITE,
+                        onClick = { page = Page.WRITE }
+                    )
+                    MiuixNavDestination(
+                        label = "擦除",
+                        symbol = MiuixIcons.Symbol.Delete,
+                        selected = page == Page.ERASE,
+                        onClick = { page = Page.ERASE }
+                    )
+                    MiuixNavDestination(
+                        label = "更多",
+                        symbol = MiuixIcons.Symbol.More,
+                        selected = page !in setOf(Page.READ, Page.WRITE, Page.ERASE),
+                        onClick = { page = Page.MORE }
+                    )
+                }
+            }
+        ) { scaffoldPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(scaffoldPadding)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(0.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text("设备连接", style = MiuixTheme.textStyles.subtitle)
-                            Text(message, style = MiuixTheme.textStyles.footnote1, color = if (message.contains("在线")) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                            Text(
+                                if (message.contains("在线")) "在线" else if (state.running) "执行中" else "未连接",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = when {
+                                    state.running -> MiuixTheme.colorScheme.primary
+                                    message.contains("在线") -> MiuixTheme.colorScheme.primary
+                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                }
+                            )
                         }
                         val deviceSummary = listOfNotNull(
                             state.device.chip.takeIf { it.isNotBlank() }?.let { "芯片 $it" },
@@ -663,9 +729,10 @@ private fun MtkApp() {
                             state.device.security.takeIf { it.isNotBlank() }
                         )
                         Text(
-                            if (deviceSummary.isEmpty()) "设备信息：等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
+                            if (deviceSummary.isEmpty()) "等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
                             style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            maxLines = 2
                         )
                         MiuixTextField(
                             value = token,
@@ -674,56 +741,96 @@ private fun MtkApp() {
                             singleLine = true,
                             label = "Termux 访问令牌"
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                try {
-                                    TermuxCommand.start(context)
-                                    message = "已请求启动 Termux 后端。"
-                                } catch (e: Exception) {
-                                    message = "启动失败：" + e.message
-                                }
-                            }) { Text("启动后端") }
-                            MiuixButton(enabled = token.isNotBlank(), onClick = {
-                                scope.launch {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
                                     try {
-                                        state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
-                                        message = "后端在线"
+                                        TermuxCommand.start(context)
+                                        message = "已请求启动 Termux 后端。"
                                     } catch (e: Exception) {
-                                        message = "连接失败：" + e.message
+                                        message = "启动失败：" + e.message
                                     }
-                                }
-                            }) { Text("测试连接") }
-                            MiuixButton(enabled = !state.running && token.isNotBlank(), onClick = {
-                                scope.launch {
-                                    busy = true
-                                    try {
-                                        withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
-                                        message = "正在读取设备 GPT，请连接并触发 Preloader。"
-                                    } catch (e: Exception) {
-                                        message = "读取 GPT 失败：" + e.message
-                                    } finally {
-                                        busy = false
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("启动后端", style = MiuixTheme.textStyles.body2) }
+                            MiuixButton(
+                                enabled = token.isNotBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                            message = "后端在线"
+                                        } catch (e: Exception) {
+                                            message = "连接失败：" + e.message
+                                        }
                                     }
-                                }
-                            }) { Text("连接设备 / GPT") }
+                                },
+                                modifier = Modifier.weight(1f),
+                                colors = MiuixButtonDefaults.buttonColorsPrimary()
+                            ) { Text("测试连接", style = MiuixTheme.textStyles.body2) }
+                            MiuixButton(
+                                enabled = !state.running && token.isNotBlank(),
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
+                                            message = "正在读取设备 GPT，请连接并触发 Preloader。"
+                                        } catch (e: Exception) {
+                                            message = "读取 GPT 失败：" + e.message
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("连接 GPT", style = MiuixTheme.textStyles.body2) }
                         }
                         MiuixTextButton(
-                            text = if (showConnectionSettings) "隐藏连接参数 ▲" else "显示连接参数 ▼",
-                            onClick = { showConnectionSettings = !showConnectionSettings }
+                            text = if (showConnectionSettings) "收起连接参数" else "展开连接参数",
+                            onClick = { showConnectionSettings = !showConnectionSettings },
+                            modifier = Modifier.align(Alignment.Start)
                         )
                         if (showConnectionSettings) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(onClick = { importFor("preloader") }, modifier = Modifier.weight(1f)) { Text("选择 Preloader") }
-                                OutlinedButton(onClick = { importFor("loader") }, modifier = Modifier.weight(1f)) { Text("选择 DA Loader") }
+                            HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { importFor("preloader") },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("选择 Preloader", style = MiuixTheme.textStyles.body2) }
+                                OutlinedButton(
+                                    onClick = { importFor("loader") },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("选择 DA Loader", style = MiuixTheme.textStyles.body2) }
                             }
-                            if (preloaderPath.isNotBlank()) Text("Preloader：" + preloaderPath, style = MiuixTheme.textStyles.footnote1)
-                            if (loaderPath.isNotBlank()) Text("DA Loader：" + loaderPath, style = MiuixTheme.textStyles.footnote1)
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Checkbox(checked = iot, onCheckedChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() })
-                                Text("IoT 模式")
-                                Spacer(Modifier.width(6.dp))
-                                Switch(checked = darkMode, onCheckedChange = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
-                                Text("深色")
+                            if (preloaderPath.isNotBlank()) {
+                                Text("Preloader：$preloaderPath", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            }
+                            if (loaderPath.isNotBlank()) {
+                                Text("DA Loader：$loaderPath", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Checkbox(checked = iot, onCheckedChange = {
+                                    iot = it
+                                    prefs.edit().putBoolean("iot", it).apply()
+                                })
+                                Text("IoT 模式", style = MiuixTheme.textStyles.body2)
+                                Spacer(Modifier.weight(1f))
+                                Text("深色", style = MiuixTheme.textStyles.body2)
+                                Switch(checked = darkMode, onCheckedChange = {
+                                    darkMode = it
+                                    prefs.edit().putBoolean("dark_mode", it).apply()
+                                })
                             }
                             MiuixTextField(
                                 value = serialPort,
@@ -737,127 +844,160 @@ private fun MtkApp() {
                 }
 
                 if (state.running) {
-                    MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · 总进度 " + state.progress + "%", style = MiuixTheme.textStyles.footnote1)
-                            LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                "${state.kind} · 步骤 ${state.step}/${state.totalSteps} · 总进度 ${state.progress}%",
+                                style = MiuixTheme.textStyles.footnote1
+                            )
+                            LinearProgressIndicator(
+                                progress = { state.progress / 100f },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                             if (state.currentProgress > 0 || state.progressText.isNotBlank()) {
-                                Text("当前读写进度 " + state.currentProgress + "%", style = MiuixTheme.textStyles.footnote2)
-                                LinearProgressIndicator(progress = { state.currentProgress / 100f }, modifier = Modifier.fillMaxWidth())
+                                Text(
+                                    "当前读写进度 ${state.currentProgress}%",
+                                    style = MiuixTheme.textStyles.footnote2
+                                )
+                                LinearProgressIndicator(
+                                    progress = { state.currentProgress / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 if (state.progressText.isNotBlank()) {
-                                    Text(state.progressText, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                                    Text(
+                                        state.progressText,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                MiuixTabRow(
-                    tabs = Page.values().map { it.title },
-                    selectedTabIndex = Page.values().indexOf(page),
-                    onTabSelected = { index -> page = Page.values()[index] },
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                when (page) {
-                    Page.READ -> ReadPage(
-                        state, selectedRead, { selectedRead = it }, dumpGpt, { dumpGpt = it },
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        readSelected = {
-                            val commands = selectedRead.sorted().map { readPartition(it) }.toMutableList()
-                            if (dumpGpt) commands += "gpt " + quoteArg(state.backupDir)
-                            beginCommands("读取所选分区", commands)
-                        },
-                        readGpt = { beginCommands("刷新 GPT", listOf("printgpt")) },
-                        quickRead = { quickRead(it) }
-                    )
-                    Page.WRITE -> WritePage(
-                        state, writeFiles, state.uploads,
-                        onSelectFile = { part -> importFor("partition:" + part) },
-                        onSelectMany = { openMultipleDocuments.launch(arrayOf("*/*")) },
-                        onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        writeSelected = {
-                            val partitionNames = state.parts.map { it.name }.toSet()
-                            val commands = writeFiles.filter { (name, file) -> name in partitionNames && file.isNotBlank() }
-                                .toSortedMap()
-                                .map { (part, file) -> "w " + part + " " + quoteArg(file) }
-                            beginCommands("写入所选分区", commands)
-                        }
-                    )
-                    Page.ERASE -> ErasePage(
-                        state, selectedErase, { selectedErase = it },
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        eraseSelected = { beginCommands("擦除所选分区", selectedErase.sorted().map { "e " + it }) },
-                        eraseArea = { area ->
-                            val command = when (area) {
-                                "rpmb" -> "da rpmb e"
-                                else -> "e " + area + " --parttype " + area
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    when (page) {
+                        Page.READ -> ReadPage(
+                            state, selectedRead, { selectedRead = it }, dumpGpt, { dumpGpt = it },
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            readSelected = {
+                                val commands = selectedRead.sorted().map { readPartition(it) }.toMutableList()
+                                if (dumpGpt) commands += "gpt " + quoteArg(state.backupDir)
+                                beginCommands("读取所选分区", commands)
+                            },
+                            readGpt = { beginCommands("刷新 GPT", listOf("printgpt")) },
+                            quickRead = { quickRead(it) }
+                        )
+                        Page.WRITE -> WritePage(
+                            state, writeFiles, state.uploads,
+                            onSelectFile = { part -> importFor("partition:" + part) },
+                            onSelectMany = { openMultipleDocuments.launch(arrayOf("*/*")) },
+                            onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            writeSelected = {
+                                val partitionNames = state.parts.map { it.name }.toSet()
+                                val commands = writeFiles.filter { (name, file) -> name in partitionNames && file.isNotBlank() }
+                                    .toSortedMap()
+                                    .map { (part, file) -> "w " + part + " " + quoteArg(file) }
+                                beginCommands("写入所选分区", commands)
                             }
-                            beginCommands("擦除 " + area, listOf(command))
-                        }
-                    )
-                    Page.TOOLS -> FlashToolsPage(
-                        writeFiles = writeFiles,
-                        uploadedFiles = state.uploads,
-                        updateFile = { key, value -> writeFiles = writeFiles + (key to value) },
-                        importFile = { area -> importFor("flash:" + area) },
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        quickRead = { quickRead(it) },
-                        quickWrite = { area, file -> quickWrite(area, file) },
-                        eraseArea = { area ->
-                            val command = if (area == "rpmb") "da rpmb e" else "e " + area + " --parttype " + area
-                            beginCommands("擦除 " + area, listOf(command))
-                        },
-                        lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
-                        unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) },
-                        runReadOffset = { offset, length, area ->
-                            val output = state.backupDir + "/offset_" + System.currentTimeMillis() + ".bin"
-                            beginCommands("按偏移读取", listOf("ro " + offset + " " + length + " " + quoteArg(output) + " --parttype " + area))
-                        },
-                        runWriteOffset = { offset, length, file, area ->
-                            beginCommands("按偏移写入", listOf("wo " + offset + " " + length + " " + quoteArg(file) + " --parttype " + area))
-                        },
-                        runEraseOffset = { sector, count, area ->
-                            beginCommands("按扇区擦除", listOf("ess " + sector + " " + count + " --parttype " + area))
-                        }
-                    )
-                    Page.KEYS -> KeysPage(
-                        state,
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        generate = { beginCommands("生成密钥", listOf("da generatekeys")) },
-                        onExport = { name ->
-                            pendingDownloadName = name
-                            createDocument.launch(name)
-                        }
-                    )
-                    Page.COMMAND -> CommandPage(
-                        commandLine, { commandLine = it },
-                        commandConfirmation, { commandConfirmation = it },
-                        needsConfirmation = commandRisky(commandLine),
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        run = { beginCommands("原版命令", listOf(commandLine.trim())) }
-                    )
-                    Page.LOG -> LogPage(
-                        state,
-                        enabled = token.isNotBlank() && !state.running && !busy,
-                        onExport = { name ->
-                            pendingDownloadName = name
-                            createDocument.launch(name)
-                        }
-                    )
+                        )
+                        Page.ERASE -> ErasePage(
+                            state, selectedErase, { selectedErase = it },
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            eraseSelected = { beginCommands("擦除所选分区", selectedErase.sorted().map { "e " + it }) },
+                            eraseArea = { area ->
+                                val command = when (area) {
+                                    "rpmb" -> "da rpmb e"
+                                    else -> "e " + area + " --parttype " + area
+                                }
+                                beginCommands("擦除 " + area, listOf(command))
+                            }
+                        )
+                        Page.TOOLS -> FlashToolsPage(
+                            writeFiles = writeFiles,
+                            uploadedFiles = state.uploads,
+                            updateFile = { key, value -> writeFiles = writeFiles + (key to value) },
+                            importFile = { area -> importFor("flash:" + area) },
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            quickRead = { quickRead(it) },
+                            quickWrite = { area, file -> quickWrite(area, file) },
+                            eraseArea = { area ->
+                                val command = if (area == "rpmb") "da rpmb e" else "e " + area + " --parttype " + area
+                                beginCommands("擦除 " + area, listOf(command))
+                            },
+                            lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
+                            unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) },
+                            runReadOffset = { offset, length, area ->
+                                val output = state.backupDir + "/offset_" + System.currentTimeMillis() + ".bin"
+                                beginCommands("按偏移读取", listOf("ro " + offset + " " + length + " " + quoteArg(output) + " --parttype " + area))
+                            },
+                            runWriteOffset = { offset, length, file, area ->
+                                beginCommands("按偏移写入", listOf("wo " + offset + " " + length + " " + quoteArg(file) + " --parttype " + area))
+                            },
+                            runEraseOffset = { sector, count, area ->
+                                beginCommands("按扇区擦除", listOf("ess " + sector + " " + count + " --parttype " + area))
+                            }
+                        )
+                        Page.KEYS -> KeysPage(
+                            state,
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            generate = { beginCommands("生成密钥", listOf("da generatekeys")) },
+                            onExport = { name ->
+                                pendingDownloadName = name
+                                createDocument.launch(name)
+                            }
+                        )
+                        Page.COMMAND -> CommandPage(
+                            commandLine, { commandLine = it },
+                            commandConfirmation, { commandConfirmation = it },
+                            needsConfirmation = commandRisky(commandLine),
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            run = { beginCommands("原版命令", listOf(commandLine.trim())) }
+                        )
+                        Page.LOG -> LogPage(
+                            state,
+                            enabled = token.isNotBlank() && !state.running && !busy,
+                            onExport = { name ->
+                                pendingDownloadName = name
+                                createDocument.launch(name)
+                            }
+                        )
+                        Page.MORE -> MorePage(onOpen = { page = it })
+                    }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("备份目录：" + state.backupDir, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "备份目录：${state.backupDir}",
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1
+                    )
                     Text(
                         when {
                             state.running && state.stopRequested -> "正在停止"
                             state.running -> "执行中"
                             state.cancelled -> "已停止"
-                            else -> "退出码 " + (state.exit?.toString() ?: "—")
+                            else -> "退出码 ${state.exit?.toString() ?: "—"}"
                         },
-                        style = MiuixTheme.textStyles.footnote1,
+                        style = MiuixTheme.textStyles.footnote2,
                         color = if (state.running) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                 }
@@ -865,56 +1005,84 @@ private fun MtkApp() {
         }
 
         if (showConfirm) {
-        AlertDialog(
-            onDismissRequest = {
-                showConfirm = false
-                pendingCommands = emptyList()
-                riskConfirmText = ""
-            },
-            title = { Text("确认高风险操作") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("操作：" + pendingLabel)
+            OverlayDialog(
+                show = true,
+                title = "确认高风险操作",
+                summary = "该操作可能写入、擦除或修改设备状态。",
+                onDismissRequest = {
+                    showConfirm = false
+                    pendingCommands = emptyList()
+                    riskConfirmText = ""
+                },
+                maxWidth = 440.dp
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text("操作：$pendingLabel", style = MiuixTheme.textStyles.subtitle)
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(0.dp)
+                    ) {
+                        Text(
+                            pendingCommands.joinToString("\n"),
+                            modifier = Modifier.padding(12.dp),
+                            fontFamily = FontFamily.Monospace,
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceContainer
+                        )
+                    }
                     Text(
-                        pendingCommands.joinToString("\n"),
-                        fontFamily = FontFamily.Monospace,
-                        style = MiuixTheme.textStyles.footnote1
+                        "确认设备、分区和镜像均正确。输入完整确认语句后才会继续。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.error
                     )
-                    Text("该操作可能写入、擦除或修改设备状态。请确认已选择正确设备和文件。")
-                    OutlinedTextField(
+                    MiuixTextField(
                         value = riskConfirmText,
                         onValueChange = { riskConfirmText = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        label = { Text("输入确认语句") },
-                        placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
+                        label = "输入确认语句",
+                        useLabelAsPlaceholder = true
                     )
+                    Text(
+                        BridgeApi.CONFIRM_PHRASE,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                showConfirm = false
+                                pendingCommands = emptyList()
+                                riskConfirmText = ""
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("取消") }
+                        MiuixButton(
+                            enabled = riskConfirmText == BridgeApi.CONFIRM_PHRASE,
+                            onClick = {
+                                showConfirm = false
+                                submitCommands(pendingCommands, pendingLabel, riskConfirmText)
+                                pendingCommands = emptyList()
+                                riskConfirmText = ""
+                            },
+                            modifier = Modifier.weight(1f),
+                            colors = MiuixButtonDefaults.buttonColors(
+                                color = MiuixTheme.colorScheme.error,
+                                contentColor = MiuixTheme.colorScheme.onError
+                            )
+                        ) { Text("确认执行") }
+                    }
                 }
-            },
-            confirmButton = {
-                Button(
-                    enabled = riskConfirmText == BridgeApi.CONFIRM_PHRASE,
-                    onClick = {
-                        showConfirm = false
-                        submitCommands(pendingCommands, pendingLabel, riskConfirmText)
-                        pendingCommands = emptyList()
-                        riskConfirmText = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
-                ) { Text("确认执行") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showConfirm = false
-                    pendingCommands = emptyList()
-                    riskConfirmText = ""
-                }) { Text("取消") }
             }
-        )
-        }
         }
     }
-}
+
 
 @Composable
 private fun ReadPage(

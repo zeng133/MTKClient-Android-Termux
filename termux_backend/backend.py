@@ -22,6 +22,7 @@ MTK_DIR = HOME / "mtkclient"
 PYTHON = HOME / "mtk-venv" / "bin" / "python"
 BACKUP_DIR = HOME / "mtk-backup"
 APP_DIR = HOME / ".config" / "mtkclient-gui"
+INBOX_DIR = APP_DIR / "inbox"
 TOKEN_FILE = APP_DIR / "token"
 PARTITIONS_FILE = APP_DIR / "partitions.json"
 PORT = 18765
@@ -74,6 +75,7 @@ COMMANDS_SCHEMA = [
 
 APP_DIR.mkdir(parents=True, exist_ok=True)
 BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+INBOX_DIR.mkdir(parents=True, exist_ok=True)
 if not TOKEN_FILE.exists():
     TOKEN_FILE.write_text(secrets.token_urlsafe(32) + "\n", encoding="utf-8")
     try:
@@ -92,6 +94,7 @@ job: dict[str, Any] = {
     "started_at": None, "finished_at": None, "output_file": None,
     "size_bytes": None, "sha256": None, "error": None,
     "cancelled": False, "stop_requested": False, "command_line": None,
+    "step": 0, "total_steps": 0, "progress": 0,
 }
 
 if PARTITIONS_FILE.exists():
@@ -467,6 +470,141 @@ def launch_simple(kind: str, argv: list[str], output: Path | None = None, persis
     launch_argv(argv, kind, output=output, persist_gpt=persist_gpt)
 
 
+def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "") -> None:
+    """Run a checked list of upstream CLI commands as one cancellable GUI task."""
+    global job, active_process, cancel_requested
+    if not isinstance(command_lines, list) or not command_lines or len(command_lines) > 32:
+        raise ValueError("任务命令列表为空或超过 32 条")
+
+    commands: list[list[str]] = []
+    outputs: list[Path] = []
+    for line in command_lines:
+        argv = normalize_argv(str(line))
+        if command_requires_confirmation(argv) and confirmation != CONFIRM_PHRASE:
+            raise ValueError("任务中包含高风险操作，需要输入完整确认语句")
+        output = infer_output_path(argv)
+        if output is not None:
+            if output.exists():
+                raise RuntimeError(f"输出文件已存在，已拒绝覆盖：{output}")
+            if output not in outputs:
+                outputs.append(output)
+        commands.append(argv)
+
+    with lock:
+        if job.get("running"):
+            raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
+        logs.clear()
+        cancel_requested = False
+        job = {
+            "kind": kind, "running": True, "exit_code": None,
+            "started_at": datetime.now().isoformat(timespec="seconds"),
+            "finished_at": None, "output_file": None,
+            "size_bytes": None, "sha256": None, "error": None,
+            "cancelled": False, "stop_requested": False,
+            "command_line": " && ".join(shlex.join(argv) for argv in commands),
+            "step": 0, "total_steps": len(commands), "progress": 0,
+        }
+
+    def worker() -> None:
+        global active_process, partitions
+        found: dict[str, dict[str, Any]] = {}
+        final_code = 0
+        failed_command = ""
+        try:
+            for index, argv in enumerate(commands, start=1):
+                with lock:
+                    if cancel_requested:
+                        break
+                    job["step"] = index
+                    job["progress"] = int(((index - 1) / len(commands)) * 100)
+                label = shlex.join(argv)
+                add_log(f"[GUI] [{index}/{len(commands)}] {label}")
+                proc = subprocess.Popen(
+                    command_for_argv(argv),
+                    cwd=str(MTK_DIR),
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                    start_new_session=True,
+                )
+                with lock:
+                    active_process = proc
+                assert proc.stdout is not None
+                for raw in proc.stdout:
+                    line = raw.rstrip("\r\n")
+                    add_log(line)
+                    cmd_index = find_command_index(argv)
+                    if cmd_index >= 0 and argv[cmd_index] == "printgpt":
+                        item = parse_partition_line(line)
+                        if item:
+                            found[item["name"]] = item
+                final_code = proc.wait()
+                with lock:
+                    was_cancelled = cancel_requested
+                    active_process = None
+                if was_cancelled or final_code != 0:
+                    failed_command = label
+                    break
+
+            with lock:
+                was_cancelled = cancel_requested
+
+            if was_cancelled:
+                for output in outputs:
+                    if output.exists() and output.is_file():
+                        try:
+                            output.unlink()
+                            add_log("[GUI] 已删除未完成文件：" + output.name)
+                        except OSError as exc:
+                            add_log("[GUI] 无法删除未完成文件：" + str(exc))
+                add_log("[GUI] 用户已停止任务。")
+            elif final_code == 0:
+                if found:
+                    with lock:
+                        partitions = list(found.values())
+                        PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
+                for output in outputs:
+                    if output.is_file():
+                        size = output.stat().st_size
+                        digest = hashlib.sha256()
+                        with output.open("rb") as stream:
+                            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                                digest.update(chunk)
+                        add_log(f"[GUI] 文件完成：{output.name} · {size} bytes · SHA-256 {digest.hexdigest()}")
+                add_log("[GUI] 所有任务步骤已完成。")
+            else:
+                add_log(f"[GUI] 命令失败（退出码 {final_code}）：{failed_command}")
+
+            with lock:
+                job["running"] = False
+                job["exit_code"] = final_code
+                job["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                job["cancelled"] = was_cancelled
+                job["stop_requested"] = False
+                job["progress"] = 0 if was_cancelled or final_code != 0 else 100
+                if final_code != 0 and not was_cancelled:
+                    job["error"] = f"命令失败：{failed_command}"
+                active_process = None
+        except Exception as exc:
+            proc = active_process
+            if proc is not None and proc.poll() is None:
+                signal_process_group(proc, "KILL")
+            with lock:
+                job["running"] = False
+                job["exit_code"] = -1
+                job["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                job["error"] = str(exc)
+                job["stop_requested"] = False
+                active_process = None
+            add_log("[GUI] 任务异常：" + str(exc))
+
+    threading.Thread(target=worker, name="mtkclient-gui-sequence", daemon=True).start()
+
+
 def stop_current() -> None:
     global cancel_requested
     with lock:
@@ -493,7 +631,7 @@ def stop_current() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "MTKClientMobileBridge/0.3"
+    server_version = "MTKClientMobileBridge/0.4"
 
     def log_message(self, fmt: str, *args: Any) -> None:
         return
@@ -528,6 +666,26 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/commands":
             self.send_json(200, {"ok": True, "commands": COMMANDS_SCHEMA, "confirmation_phrase": CONFIRM_PHRASE})
             return
+        if self.path.startswith("/api/download?"):
+            from urllib.parse import parse_qs, urlsplit
+            name = parse_qs(urlsplit(self.path).query).get("name", [""])[0]
+            if not re.fullmatch(r"[A-Za-z0-9_. -]{1,180}", name):
+                self.send_json(400, {"ok": False, "error": "文件名无效"})
+                return
+            target = (BACKUP_DIR / name).resolve()
+            if target.parent != BACKUP_DIR.resolve() or not target.is_file():
+                self.send_json(404, {"ok": False, "error": "备份文件不存在"})
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(target.stat().st_size))
+            self.send_header("Content-Disposition", f'attachment; filename="{target.name}"')
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with target.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    self.wfile.write(chunk)
+            return
         if self.path != "/api/state":
             self.send_json(404, {"ok": False, "error": "接口不存在"})
             return
@@ -536,6 +694,16 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True, "job": dict(job), "partitions": list(partitions),
                 "logs": list(logs[-600:]), "backup_dir": str(BACKUP_DIR),
                 "commands": COMMANDS_SCHEMA,
+                "backup_files": [
+                    {"name": p.name, "size_bytes": p.stat().st_size}
+                    for p in sorted(BACKUP_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+                    if p.is_file()
+                ][:100],
+                "upload_files": [
+                    {"name": p.name, "path": str(p), "size_bytes": p.stat().st_size}
+                    for p in sorted(INBOX_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+                    if p.is_file()
+                ][:100],
             }
         self.send_json(200, result)
 
@@ -543,6 +711,36 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.send_json(401, {"ok": False, "error": "令牌无效"})
             return
+        if self.path == "/api/upload":
+            try:
+                from urllib.parse import unquote
+                raw_name = unquote(self.headers.get("X-File-Name", "upload.bin"))
+                name = Path(raw_name).name
+                name = re.sub(r"[^A-Za-z0-9_. -]", "_", name)[:160]
+                if not name or name in {".", ".."}:
+                    raise ValueError("文件名无效")
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 4 * 1024 * 1024 * 1024:
+                    raise ValueError("文件大小无效（最大 4 GiB）")
+                target = INBOX_DIR / name
+                if target.exists():
+                    stem, suffix = target.stem, target.suffix
+                    target = INBOX_DIR / f"{stem}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}{suffix}"
+                temp = target.with_suffix(target.suffix + ".part")
+                remaining = length
+                with temp.open("wb") as stream:
+                    while remaining:
+                        chunk = self.rfile.read(min(1024 * 1024, remaining))
+                        if not chunk:
+                            raise ConnectionError("文件上传未完成")
+                        stream.write(chunk)
+                        remaining -= len(chunk)
+                os.replace(temp, target)
+                self.send_json(201, {"ok": True, "name": target.name, "path": str(target), "size_bytes": target.stat().st_size})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+
         try:
             body = self.read_body()
             if self.path == "/api/connect":
@@ -576,6 +774,14 @@ class Handler(BaseHTTPRequestHandler):
                     persist_gpt=(find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"),
                 )
                 self.send_json(202, {"ok": True, "message": "已启动原版 MTKClient 命令", "command": shlex.join(argv)})
+                return
+            if self.path == "/api/gui/run":
+                commands = body.get("commands", [])
+                if not isinstance(commands, list) or not commands:
+                    raise ValueError("没有可执行的 GUI 操作")
+                confirmation = str(body.get("confirmation", ""))
+                launch_sequence([str(item) for item in commands], str(body.get("label", "GUI 操作")), confirmation)
+                self.send_json(202, {"ok": True, "message": "已启动 GUI 操作", "steps": len(commands)})
                 return
             if self.path == "/api/stop":
                 stop_current()

@@ -46,6 +46,7 @@ import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator as MiuixLinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
+import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
@@ -55,6 +56,7 @@ import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Device
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Key
 import top.yukonga.miuix.kmp.icon.symbol.Log1
@@ -62,8 +64,11 @@ import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Read
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -360,44 +365,10 @@ private fun DropdownMenuItem(
     }
 }
 
-@Composable
-private fun RowScope.MiuixNavDestination(
-    label: String,
-    symbol: VariableSymbol,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    MiuixSurface(
-        onClick = onClick,
-        modifier = Modifier.weight(1f).padding(horizontal = 3.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = if (selected) MiuixTheme.colorScheme.tertiaryContainer else Color.Transparent,
-        contentColor = if (selected) MiuixTheme.colorScheme.onTertiaryContainer else MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        shadowElevation = 0.dp
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            MiuixIcon(
-                painter = rememberSymbolPainter(symbol),
-                contentDescription = label,
-                modifier = Modifier.size(22.dp)
-            )
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote2,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-}
 
 private enum class Page(val title: String) {
-    READ("读取"), WRITE("写入"), ERASE("擦除"), TOOLS("Flash Tools"),
-    KEYS("Keys"), COMMAND("命令"), LOG("Debug Log"), MORE("更多")
+    DEVICE("设备"), READ("读取"), WRITE("写入"), ERASE("擦除"), TOOLS("Flash Tools"),
+    KEYS("Keys"), COMMAND("命令"), LOG("Debug Log"), MORE("设置")
 }
 
 @Composable
@@ -406,7 +377,7 @@ private fun MtkApp() {
     val prefs = remember { context.getSharedPreferences("mtkclient_mobile", Context.MODE_PRIVATE) }
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var state by remember { mutableStateOf(State()) }
-    var page by remember { mutableStateOf(Page.READ) }
+    var page by remember { mutableStateOf(Page.DEVICE) }
     var message by remember { mutableStateOf("先启动 Termux 后端。") }
     var busy by remember { mutableStateOf(false) }
     var selectedRead by remember { mutableStateOf(setOf<String>()) }
@@ -626,7 +597,7 @@ private fun MtkApp() {
             containerColor = MiuixTheme.colorScheme.background,
             topBar = {
                 MiuixSmallTopAppBar(
-                    title = "MTKClient Mobile",
+                    title = page.title,
                     subtitle = when {
                         state.running && state.stopRequested -> "正在停止 · ${state.kind}"
                         state.running -> "正在执行 · ${state.kind}"
@@ -663,30 +634,10 @@ private fun MtkApp() {
                     color = MiuixTheme.colorScheme.surface,
                     mode = NavigationBarDisplayMode.IconAndText
                 ) {
-                    MiuixNavDestination(
-                        label = "读取",
-                        symbol = MiuixIcons.Symbol.Read,
-                        selected = page == Page.READ,
-                        onClick = { page = Page.READ }
-                    )
-                    MiuixNavDestination(
-                        label = "写入",
-                        symbol = MiuixIcons.Symbol.Edit,
-                        selected = page == Page.WRITE,
-                        onClick = { page = Page.WRITE }
-                    )
-                    MiuixNavDestination(
-                        label = "擦除",
-                        symbol = MiuixIcons.Symbol.Delete,
-                        selected = page == Page.ERASE,
-                        onClick = { page = Page.ERASE }
-                    )
-                    MiuixNavDestination(
-                        label = "更多",
-                        symbol = MiuixIcons.Symbol.More,
-                        selected = page !in setOf(Page.READ, Page.WRITE, Page.ERASE),
-                        onClick = { page = Page.MORE }
-                    )
+                    MiuixNavigationBarItem(page == Page.DEVICE, { page = Page.DEVICE }, MiuixIcons.Symbol.Device.toImageVector(), "设备")
+                    MiuixNavigationBarItem(page == Page.READ, { page = Page.READ }, MiuixIcons.Symbol.Read.toImageVector(), "读取")
+                    MiuixNavigationBarItem(page == Page.WRITE, { page = Page.WRITE }, MiuixIcons.Symbol.Edit.toImageVector(), "写入")
+                    MiuixNavigationBarItem(page !in setOf(Page.DEVICE, Page.READ, Page.WRITE), { page = Page.MORE }, MiuixIcons.Symbol.Settings.toImageVector(), "设置")
                 }
             }
         ) { scaffoldPadding ->

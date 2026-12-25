@@ -289,20 +289,6 @@ private fun MtkApp() {
         return if (prefix.isBlank()) command else prefix + " " + command
     }
 
-    fun beginCommands(label: String, commands: List<String>) {
-        val filtered = commands.filter { it.isNotBlank() }.map { decorate(it) }
-        if (filtered.isEmpty()) {
-            message = "没有可执行的操作。"
-            return
-        }
-        pendingCommands = filtered
-        pendingLabel = label
-        riskConfirmText = ""
-        if (filtered.any { commandRisky(it) }) {
-            showConfirm = true
-        } else submitCommands(filtered, label, "")
-    }
-
     fun submitCommands(commands: List<String>, label: String, confirmation: String) {
         scope.launch {
             busy = true
@@ -318,6 +304,20 @@ private fun MtkApp() {
                 busy = false
             }
         }
+    }
+
+    fun beginCommands(label: String, commands: List<String>) {
+        val filtered = commands.filter { it.isNotBlank() }.map { decorate(it) }
+        if (filtered.isEmpty()) {
+            message = "没有可执行的操作。"
+            return
+        }
+        pendingCommands = filtered
+        pendingLabel = label
+        riskConfirmText = ""
+        if (filtered.any { commandRisky(it) }) {
+            showConfirm = true
+        } else submitCommands(filtered, label, "")
     }
 
     fun importFor(target: String) {

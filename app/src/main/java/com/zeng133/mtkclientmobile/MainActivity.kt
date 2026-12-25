@@ -1030,7 +1030,7 @@ private fun FlashToolsPage(
                     }
                 }
             }
-            Button(
+            MiuixButton(
                 enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
                 onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
                 modifier = Modifier.fillMaxWidth()
@@ -1098,7 +1098,7 @@ private fun FlashToolsPage(
         OutlinedButton(enabled = enabled, onClick = { importFile("offset") }, modifier = Modifier.fillMaxWidth()) {
             Text("从手机选择写入镜像")
         }
-        Button(
+        MiuixButton(
             enabled = enabled && !writeFiles["__flash_offset"].isNullOrBlank() && writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank(),
             onClick = { runWriteOffset(writeOffsetValue, writeLengthValue, writeFiles["__flash_offset"] ?: "", offsetArea) },
             modifier = Modifier.fillMaxWidth()

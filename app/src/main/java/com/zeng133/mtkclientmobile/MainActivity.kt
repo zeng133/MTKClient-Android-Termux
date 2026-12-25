@@ -2,9 +2,13 @@ package com.zeng133.mtkclientmobile
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -26,6 +30,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -35,14 +41,20 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Part(val name: String, val offset: String, val length: String, val bytes: Long)
+private data class RemoteFile(val name: String, val path: String, val bytes: Long)
 private data class State(
     val running: Boolean = false,
     val kind: String = "空闲",
     val exit: Int? = null,
     val cancelled: Boolean = false,
     val stopRequested: Boolean = false,
+    val step: Int = 0,
+    val totalSteps: Int = 0,
+    val progress: Int = 0,
     val parts: List<Part> = emptyList(),
     val logs: List<String> = emptyList(),
+    val backups: List<RemoteFile> = emptyList(),
+    val uploads: List<RemoteFile> = emptyList(),
     val backupDir: String = "~/mtk-backup"
 )
 
@@ -81,25 +93,81 @@ private object BridgeApi {
                 add(Part(p.optString("name"), p.optString("offset"), p.optString("length"), p.optLong("size_bytes")))
             }
         }
-        val l = j.optJSONArray("logs") ?: JSONArray()
-        val logs = buildList { for (i in 0 until l.length()) add(l.optString(i)) }
+        val logsArray = j.optJSONArray("logs") ?: JSONArray()
+        val logs = buildList { for (i in 0 until logsArray.length()) add(logsArray.optString(i)) }
+        fun files(key: String): List<RemoteFile> {
+            val arr = j.optJSONArray(key) ?: JSONArray()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val f = arr.optJSONObject(i) ?: continue
+                    add(RemoteFile(f.optString("name"), f.optString("path"), f.optLong("size_bytes")))
+                }
+            }
+        }
         return State(
             running = job.optBoolean("running"),
             kind = job.optString("kind", "空闲"),
             exit = if (job.has("exit_code") && !job.isNull("exit_code")) job.optInt("exit_code") else null,
             cancelled = job.optBoolean("cancelled"),
             stopRequested = job.optBoolean("stop_requested"),
-            parts = parts, logs = logs, backupDir = j.optString("backup_dir", "~/mtk-backup")
+            step = job.optInt("step"),
+            totalSteps = job.optInt("total_steps"),
+            progress = job.optInt("progress"),
+            parts = parts,
+            logs = logs,
+            backups = files("backup_files"),
+            uploads = files("upload_files"),
+            backupDir = j.optString("backup_dir", "~/mtk-backup")
         )
     }
 
     fun connect(token: String) = request("/api/connect", token, "POST", JSONObject())
     fun stop(token: String) = request("/api/stop", token, "POST", JSONObject())
-    fun backup(token: String, name: String) =
-        request("/api/backup", token, "POST", JSONObject().put("partition", name))
-    fun execute(token: String, commandLine: String, confirmation: String) =
-        request("/api/execute", token, "POST",
-            JSONObject().put("command_line", commandLine).put("confirmation", confirmation))
+    fun runGui(token: String, label: String, commands: List<String>, confirmation: String) =
+        request("/api/gui/run", token, "POST",
+            JSONObject().put("label", label).put("commands", JSONArray(commands)).put("confirmation", confirmation))
+
+    fun upload(context: Context, token: String, uri: Uri, displayName: String): String {
+        val size = context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else -1L } ?: -1L
+        if (size <= 0L) error("无法读取文件大小")
+        val encodedName = URLEncoder.encode(displayName, "UTF-8")
+        val c = URL(BASE + "/api/upload").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod = "POST"
+            c.connectTimeout = 10000
+            c.readTimeout = 120000
+            c.doOutput = true
+            c.setRequestProperty("Authorization", "Bearer " + token)
+            c.setRequestProperty("X-File-Name", encodedName)
+            c.setRequestProperty("Content-Type", "application/octet-stream")
+            c.setFixedLengthStreamingMode(size)
+            val input = context.contentResolver.openInputStream(uri) ?: error("无法打开所选文件")
+            input.use { source -> c.outputStream.use { target -> source.copyTo(target, 256 * 1024) } }
+            val code = c.responseCode
+            val stream = if (code in 200..299) c.inputStream else c.errorStream
+            val json = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+            if (code !in 200..299) error(json.optString("error", "上传失败 HTTP " + code))
+            return json.optString("path")
+        } finally { c.disconnect() }
+    }
+
+    fun download(context: Context, token: String, name: String, destination: Uri) {
+        val encodedName = URLEncoder.encode(name, "UTF-8")
+        val c = URL(BASE + "/api/download?name=" + encodedName).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 5000
+            c.readTimeout = 120000
+            c.setRequestProperty("Authorization", "Bearer " + token)
+            val code = c.responseCode
+            if (code !in 200..299) {
+                val errorText = c.errorStream?.bufferedReader()?.use { it.readText() } ?: "下载失败 HTTP " + code
+                error(errorText)
+            }
+            val output = context.contentResolver.openOutputStream(destination) ?: error("无法写入所选位置")
+            c.inputStream.use { input -> output.use { input.copyTo(it, 256 * 1024) } }
+        } finally { c.disconnect() }
+    }
 }
 
 private object TermuxCommand {
@@ -117,20 +185,177 @@ private object TermuxCommand {
     }
 }
 
+private enum class Page(val title: String) {
+    READ("读取"), WRITE("写入"), ERASE("擦除"), TOOLS("Flash Tools"),
+    KEYS("Keys"), COMMAND("命令"), LOG("Debug Log")
+}
+
 @Composable
 private fun MtkApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("mtkclient_mobile", Context.MODE_PRIVATE) }
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var state by remember { mutableStateOf(State()) }
-    var selected by remember { mutableStateOf("") }
+    var page by remember { mutableStateOf(Page.READ) }
     var message by remember { mutableStateOf("先启动 Termux 后端。") }
-    var tab by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
+    var selectedRead by remember { mutableStateOf(setOf<String>()) }
+    var selectedErase by remember { mutableStateOf(setOf<String>()) }
+    var writeFiles by remember { mutableStateOf(mapOf<String, String>()) }
+    var dumpGpt by remember { mutableStateOf(true) }
     var commandLine by remember { mutableStateOf("printgpt") }
-    var confirmation by remember { mutableStateOf("") }
+    var commandConfirmation by remember { mutableStateOf("") }
+    var loaderPath by remember { mutableStateOf(prefs.getString("loader", "") ?: "") }
+    var preloaderPath by remember { mutableStateOf(prefs.getString("preloader", "") ?: "") }
+    var serialPort by remember { mutableStateOf(prefs.getString("serial_port", "") ?: "") }
+    var iot by remember { mutableStateOf(prefs.getBoolean("iot", false)) }
+    var showConnectionSettings by remember { mutableStateOf(true) }
+    var pendingUploadTarget by remember { mutableStateOf("") }
+    var pendingDownloadName by remember { mutableStateOf("") }
+    var pendingCommands by remember { mutableStateOf<List<String>>(emptyList()) }
+    var pendingLabel by remember { mutableStateOf("") }
+    var showConfirm by remember { mutableStateOf(false) }
+    var riskConfirmText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    val needsConfirmation = requiresCommandConfirmation(commandLine)
+
+    val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && token.isNotBlank()) {
+            scope.launch {
+                try {
+                    busy = true
+                    val uploadedPath = withContext(Dispatchers.IO) {
+                        BridgeApi.upload(context, token.trim(), uri, queryDisplayName(context, uri))
+                    }
+                    when {
+                        pendingUploadTarget == "loader" -> {
+                            loaderPath = uploadedPath
+                            prefs.edit().putString("loader", uploadedPath).apply()
+                        }
+                        pendingUploadTarget == "preloader" -> {
+                            preloaderPath = uploadedPath
+                            prefs.edit().putString("preloader", uploadedPath).apply()
+                        }
+                        pendingUploadTarget.startsWith("partition:") -> {
+                            val part = pendingUploadTarget.removePrefix("partition:")
+                            writeFiles = writeFiles + (part to uploadedPath)
+                        }
+                        pendingUploadTarget.startsWith("flash:") -> {
+                            val area = pendingUploadTarget.removePrefix("flash:")
+                            writeFiles = writeFiles + ("__flash_" + area to uploadedPath)
+                        }
+                    }
+                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    message = "文件已导入 Termux：" + uploadedPath
+                } catch (e: Exception) {
+                    message = "文件导入失败：" + e.message
+                } finally {
+                    busy = false
+                    pendingUploadTarget = ""
+                }
+            }
+        } else pendingUploadTarget = ""
+    }
+
+    val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val name = pendingDownloadName
+        if (uri != null && name.isNotBlank() && token.isNotBlank()) {
+            scope.launch {
+                try {
+                    busy = true
+                    withContext(Dispatchers.IO) { BridgeApi.download(context, token.trim(), name, uri) }
+                    message = "已导出文件：" + name
+                } catch (e: Exception) {
+                    message = "导出失败：" + e.message
+                } finally {
+                    busy = false
+                    pendingDownloadName = ""
+                }
+            }
+        } else pendingDownloadName = ""
+    }
+
+    fun connectionPrefix(): String {
+        val options = mutableListOf<String>()
+        if (preloaderPath.isNotBlank()) options += "--preloader " + quoteArg(preloaderPath)
+        if (loaderPath.isNotBlank()) options += "--loader " + quoteArg(loaderPath)
+        if (serialPort.isNotBlank()) options += "--serialport " + quoteArg(serialPort)
+        if (iot) options += "--iot"
+        return options.joinToString(" ")
+    }
+
+    fun decorate(command: String): String {
+        if (command.startsWith("stage2 ") || command == "--help") return command
+        val prefix = connectionPrefix()
+        return if (prefix.isBlank()) command else prefix + " " + command
+    }
+
+    fun beginCommands(label: String, commands: List<String>) {
+        val filtered = commands.filter { it.isNotBlank() }.map { decorate(it) }
+        if (filtered.isEmpty()) {
+            message = "没有可执行的操作。"
+            return
+        }
+        pendingCommands = filtered
+        pendingLabel = label
+        riskConfirmText = ""
+        if (filtered.any { commandRisky(it) }) {
+            showConfirm = true
+        } else submitCommands(filtered, label, "")
+    }
+
+    fun submitCommands(commands: List<String>, label: String, confirmation: String) {
+        scope.launch {
+            busy = true
+            try {
+                withContext(Dispatchers.IO) {
+                    BridgeApi.runGui(token.trim(), label, commands, confirmation)
+                }
+                message = "已提交：" + label
+                page = Page.LOG
+            } catch (e: Exception) {
+                message = "启动失败：" + e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun importFor(target: String) {
+        pendingUploadTarget = target
+        openDocument.launch(arrayOf("*/*"))
+    }
+
+    fun readPartition(part: String): String {
+        val output = state.backupDir + "/" + part + "_" + System.currentTimeMillis() + ".bin"
+        return "r " + part + " " + quoteArg(output)
+    }
+
+    fun quickRead(parttype: String) {
+        val filename = when (parttype) {
+            "user" -> "flash"
+            "boot1" -> "preloader"
+            "boot2" -> "boot2"
+            else -> parttype
+        }
+        val output = state.backupDir + "/" + filename + "_" + System.currentTimeMillis() + ".bin"
+        val command = if (parttype == "rpmb") {
+            "da rpmb r " + quoteArg(output)
+        } else {
+            "rf " + quoteArg(output) + " --parttype " + parttype
+        }
+        val commands = mutableListOf(command)
+        if (dumpGpt && parttype == "user") commands += "gpt " + quoteArg(state.backupDir)
+        beginCommands("读取 " + parttype.uppercase(Locale.ROOT), commands)
+    }
+
+    fun quickWrite(parttype: String, pathValue: String) {
+        val command = if (parttype == "rpmb") {
+            "da rpmb w " + quoteArg(pathValue)
+        } else {
+            "wf " + quoteArg(pathValue) + " --parttype " + parttype
+        }
+        beginCommands("写入 " + parttype.uppercase(Locale.ROOT), listOf(command))
+    }
 
     LaunchedEffect(token) {
         if (token.isBlank()) return@LaunchedEffect
@@ -152,33 +377,55 @@ private fun MtkApp() {
     MaterialTheme(colorScheme = darkColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("MTKClient Mobile", style = MaterialTheme.typography.headlineSmall)
-                Text("原版 MTKClient 功能控制台", color = MaterialTheme.colorScheme.secondary)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("MTKClient Mobile", style = MaterialTheme.typography.titleLarge)
+                        Text("原版 GUI 功能布局 · Termux 后端", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                    }
+                    if (state.running) {
+                        Button(
+                            enabled = !state.stopRequested,
+                            onClick = {
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { BridgeApi.stop(token.trim()) }
+                                        message = "已请求停止当前任务。"
+                                    } catch (e: Exception) {
+                                        message = "停止失败：" + e.message
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                    }
+                }
 
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Termux 后端", style = MaterialTheme.typography.titleMedium)
-                        Text(message, style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("设备连接", style = MaterialTheme.typography.titleSmall)
+                            Text(message, style = MaterialTheme.typography.bodySmall, color = if (message.contains("在线")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                        }
                         OutlinedTextField(
                             value = token,
                             onValueChange = { token = it; prefs.edit().putString("token", it).apply() },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("访问令牌") }
+                            label = { Text("Termux 访问令牌") }
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = {
+                            OutlinedButton(onClick = {
                                 try {
                                     TermuxCommand.start(context)
-                                    message = "已请求启动后端。"
+                                    message = "已请求启动 Termux 后端。"
                                 } catch (e: Exception) {
                                     message = "启动失败：" + e.message
                                 }
                             }) { Text("启动后端") }
-                            Button(onClick = {
+                            Button(enabled = token.isNotBlank(), onClick = {
                                 scope.launch {
                                     try {
                                         state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
@@ -188,250 +435,515 @@ private fun MtkApp() {
                                     }
                                 }
                             }) { Text("测试连接") }
+                            Button(enabled = !state.running && token.isNotBlank(), onClick = {
+                                scope.launch {
+                                    busy = true
+                                    try {
+                                        withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
+                                        message = "正在读取设备 GPT，请连接并触发 Preloader。"
+                                    } catch (e: Exception) {
+                                        message = "读取 GPT 失败：" + e.message
+                                    } finally {
+                                        busy = false
+                                    }
+                                }
+                            }) { Text("连接设备 / GPT") }
+                        }
+                        TextButton(onClick = { showConnectionSettings = !showConnectionSettings }) {
+                            Text(if (showConnectionSettings) "隐藏连接参数 ▲" else "显示连接参数 ▼")
+                        }
+                        if (showConnectionSettings) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { importFor("preloader") }, modifier = Modifier.weight(1f)) { Text("选择 Preloader") }
+                                OutlinedButton(onClick = { importFor("loader") }, modifier = Modifier.weight(1f)) { Text("选择 DA Loader") }
+                            }
+                            if (preloaderPath.isNotBlank()) Text("Preloader：" + preloaderPath, style = MaterialTheme.typography.bodySmall)
+                            if (loaderPath.isNotBlank()) Text("DA Loader：" + loaderPath, style = MaterialTheme.typography.bodySmall)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked = iot, onCheckedChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() })
+                                Text("IoT 模式")
+                                Spacer(Modifier.width(8.dp))
+                                OutlinedTextField(
+                                    value = serialPort,
+                                    onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
+                                    modifier = Modifier.weight(1f),
+                                    singleLine = true,
+                                    label = { Text("Serial Port（可选）") }
+                                )
+                            }
                         }
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        enabled = !busy && !state.running && token.isNotBlank(),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                try {
-                                    withContext(Dispatchers.IO) { BridgeApi.connect(token.trim()) }
-                                    message = "已启动 GPT 读取，请让词典笔进入 Preloader。"
-                                } catch (e: Exception) {
-                                    message = "启动失败：" + e.message
-                                } finally {
-                                    busy = false
-                                }
-                            }
+                if (state.running) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps, style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Page.values().forEach { p ->
+                        FilterChip(selected = page == p, onClick = { page = p }, label = { Text(p.title) })
+                    }
+                }
+
+                when (page) {
+                    Page.READ -> ReadPage(
+                        state, selectedRead, { selectedRead = it }, dumpGpt, { dumpGpt = it },
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        readSelected = {
+                            val commands = selectedRead.sorted().map { readPartition(it) }.toMutableList()
+                            if (dumpGpt) commands += "gpt " + quoteArg(state.backupDir)
+                            beginCommands("读取所选分区", commands)
                         },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("连接设备 / 读取 GPT") }
-                    Button(
-                        enabled = state.running && !state.stopRequested && token.isNotBlank(),
-                        onClick = {
-                            scope.launch {
-                                try {
-                                    withContext(Dispatchers.IO) { BridgeApi.stop(token.trim()) }
-                                    message = "已请求停止当前任务，正在等待进程退出。"
-                                } catch (e: Exception) {
-                                    message = "停止失败：" + e.message
-                                }
-                            }
+                        readGpt = { beginCommands("刷新 GPT", listOf("printgpt")) },
+                        quickRead = { quickRead(it) }
+                    )
+                    Page.WRITE -> WritePage(
+                        state, writeFiles,
+                        onSelectFile = { part -> importFor("partition:" + part) },
+                        onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        writeSelected = {
+                            val commands = writeFiles.filterValues { it.isNotBlank() }.toSortedMap()
+                                .map { (part, file) -> "w " + part + " " + quoteArg(file) }
+                            beginCommands("写入所选分区", commands)
+                        }
+                    )
+                    Page.ERASE -> ErasePage(
+                        state, selectedErase, { selectedErase = it },
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        eraseSelected = { beginCommands("擦除所选分区", selectedErase.sorted().map { "e " + it }) },
+                        eraseArea = { area ->
+                            val command = if (area == "rpmb") "da rpmb e" else "e " + area
+                            beginCommands("擦除 " + area, listOf(command))
+                        }
+                    )
+                    Page.TOOLS -> FlashToolsPage(
+                        writeFiles = writeFiles,
+                        updateFile = { key, value -> writeFiles = writeFiles + (key to value) },
+                        importFile = { area -> importFor("flash:" + area) },
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        quickRead = { quickRead(it) },
+                        quickWrite = { area, file -> quickWrite(area, file) },
+                        lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
+                        unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) }
+                    )
+                    Page.KEYS -> KeysPage(
+                        state, enabled = token.isNotBlank() && !state.running && !busy,
+                        generate = { beginCommands("生成密钥", listOf("da generatekeys")) }
+                    )
+                    Page.COMMAND -> CommandPage(
+                        commandLine, { commandLine = it },
+                        commandConfirmation, { commandConfirmation = it },
+                        needsConfirmation = commandRisky(commandLine),
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        run = { beginCommands("原版命令", listOf(commandLine.trim())) }
+                    )
+                    Page.LOG -> LogPage(
+                        state,
+                        enabled = token.isNotBlank() && !state.running && !busy,
+                        onExport = { name ->
+                            pendingDownloadName = name
+                            createDocument.launch(name)
+                        }
+                    )
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("备份目录：" + state.backupDir, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                    Text(
+                        when {
+                            state.running && state.stopRequested -> "正在停止"
+                            state.running -> "执行中"
+                            state.cancelled -> "已停止"
+                            else -> "退出码 " + (state.exit?.toString() ?: "—")
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                    ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (state.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                    )
                 }
+            }
+        }
+    }
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { tab = 0 }, enabled = tab != 0) { Text("分区") }
-                    Button(onClick = { tab = 1 }, enabled = tab != 1) { Text("日志") }
-                    Button(onClick = { tab = 2 }, enabled = tab != 2) { Text("原版命令") }
+    if (showConfirm) {
+        AlertDialog(
+            onDismissRequest = {
+                showConfirm = false
+                pendingCommands = emptyList()
+                riskConfirmText = ""
+            },
+            title = { Text("确认高风险操作") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("操作：" + pendingLabel)
+                    Text(
+                        pendingCommands.joinToString("\n"),
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text("该操作可能写入、擦除或修改设备状态。请确认已选择正确设备和文件。")
+                    OutlinedTextField(
+                        value = riskConfirmText,
+                        onValueChange = { riskConfirmText = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text("输入确认语句") },
+                        placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
+                    )
                 }
-                HorizontalDivider()
-
-                when (tab) {
-                    0 -> {
-                        Text("GPT 分区：" + state.parts.size + " 项", style = MaterialTheme.typography.titleMedium)
-                        if (state.parts.isEmpty()) {
-                            Text("尚无分区表，请先读取 GPT。", color = MaterialTheme.colorScheme.secondary)
-                        } else {
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(state.parts, key = { it.name }) { p ->
-                                    Card(Modifier.fillMaxWidth().clickable { selected = p.name }) {
-                                        Column(Modifier.padding(10.dp)) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(p.name, style = MaterialTheme.typography.titleSmall)
-                                                Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall)
-                                            }
-                                            Text("Offset " + p.offset + " · Length " + p.length, style = MaterialTheme.typography.bodySmall)
-                                            if (selected == p.name) Text("已选择", color = MaterialTheme.colorScheme.primary)
-                                        }
-                                    }
-                                }
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("选择：" + if (selected.isBlank()) "未选择" else selected)
-                                Button(enabled = selected.isNotBlank() && !state.running && token.isNotBlank(), onClick = {
-                                    scope.launch {
-                                        try {
-                                            withContext(Dispatchers.IO) { BridgeApi.backup(token.trim(), selected) }
-                                            message = "已启动 " + selected + " 只读备份。"
-                                        } catch (e: Exception) {
-                                            message = "备份失败：" + e.message
-                                        }
-                                    }
-                                }) { Text("备份所选分区") }
-                            }
-                        }
-                    }
-                    1 -> {
-                        Text("运行日志", style = MaterialTheme.typography.titleMedium)
-                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                            state.logs.takeLast(500).forEach { line ->
-                                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    else -> {
-                        Column(
-                            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text("原版 MTKClient 命令", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "输入原版 mtk.py 的命令及参数，不需要输入 python mtk.py。命令在 Termux 的 ~/mtkclient 目录中执行。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            OutlinedTextField(
-                                value = commandLine,
-                                onValueChange = { commandLine = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                minLines = 2,
-                                maxLines = 4,
-                                label = { Text("命令和参数") },
-                                placeholder = { Text("例如：r boot ~/mtk-backup/boot.bin") }
-                            )
-                            Text("常用命令示例", style = MaterialTheme.typography.titleSmall)
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf("printgpt", "devices", "gettargetconfig", "dumppreloader --filename preloader.bin", "--help").forEach { sample ->
-                                    OutlinedButton(onClick = { commandLine = sample }) { Text(sample) }
-                                }
-                            }
-                            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(
-                                    "r boot ~/mtk-backup/boot.bin",
-                                    "rf ~/mtk-backup/flash.bin",
-                                    "w boot ~/mtk-backup/boot.bin",
-                                    "e cache",
-                                    "da seccfg unlock",
-                                    "reset",
-                                    "stage2 memread 0 0x100",
-                                    "stage2 memwrite 0x200000 11223344",
-                                    "stage2 rpmb"
-                                ).forEach { sample ->
-                                    OutlinedButton(onClick = { commandLine = sample; confirmation = "" }) {
-                                        Text(sample.substringBefore(" "))
-                                    }
-                                }
-                            }
-                            if (needsConfirmation) {
-                                Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("高风险命令", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "该命令可能写入、擦除、修改设备状态或运行脚本。执行前请确认目标设备、分区和输入文件。",
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            style = MaterialTheme.typography.bodySmall
-                                        )
-                                        OutlinedTextField(
-                                            value = confirmation,
-                                            onValueChange = { confirmation = it },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            singleLine = true,
-                                            label = { Text("输入确认语句") },
-                                            placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
-                                        )
-                                    }
-                                }
-                            }
-                            Button(
-                                enabled = token.isNotBlank() && !state.running && !busy &&
-                                    commandLine.isNotBlank() &&
-                                    (!needsConfirmation || confirmation == BridgeApi.CONFIRM_PHRASE),
-                                onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        try {
-                                            withContext(Dispatchers.IO) {
-                                                BridgeApi.execute(token.trim(), commandLine.trim(), confirmation)
-                                            }
-                                            message = "已启动原版命令：" + commandLine.trim()
-                                            tab = 1
-                                        } catch (e: Exception) {
-                                            message = "命令执行失败：" + e.message
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(if (busy) "正在提交…" else "执行原版命令") }
-                            Text(
-                                "完整命令支持：printgpt / gpt / r / rl / rf / rs / ro / w / wf / wl / wo / e / es / ess / footer / fs / reset / meta / meta2 / dumpbrom / dumpsram / dumppreloader / payload / crash / brute / gettargetconfig / logs / peek / stage / plstage / da / devices / script / multi；Stage2：rpmb / preloader / data / boot2 / reboot / memread / memwrite / keys / seccfg。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                "文件路径相对于 ~/mtkclient；建议使用绝对路径或 ~/ 开头的路径。具体参数以当前安装的 MTKClient 版本为准。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-
-                Text("备份目录：" + state.backupDir, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                Text(
-                    when {
-                        state.running && state.stopRequested -> "正在停止：" + state.kind
-                        state.running -> "任务运行中：" + state.kind
-                        state.cancelled -> "最近任务：已停止 · " + state.kind
-                        else -> "最近任务：" + state.kind + " · 退出码：" + (state.exit?.toString() ?: "—")
+            },
+            confirmButton = {
+                Button(
+                    enabled = riskConfirmText == BridgeApi.CONFIRM_PHRASE,
+                    onClick = {
+                        showConfirm = false
+                        submitCommands(pendingCommands, pendingLabel, riskConfirmText)
+                        pendingCommands = emptyList()
+                        riskConfirmText = ""
                     },
-                    style = MaterialTheme.typography.bodySmall
-                )
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("确认执行") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showConfirm = false
+                    pendingCommands = emptyList()
+                    riskConfirmText = ""
+                }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ReadPage(
+    state: State,
+    selected: Set<String>,
+    onSelection: (Set<String>) -> Unit,
+    dumpGpt: Boolean,
+    onDumpGpt: (Boolean) -> Unit,
+    enabled: Boolean,
+    readSelected: () -> Unit,
+    readGpt: () -> Unit,
+    quickRead: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Read partition(s)", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(enabled = enabled, onClick = readGpt) { Text("刷新 GPT") }
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(
+                checked = selected.size == state.parts.size && state.parts.isNotEmpty(),
+                onCheckedChange = { onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet()) }
+            )
+            Text("Select all partitions")
+            Spacer(Modifier.width(6.dp))
+            Checkbox(checked = dumpGpt, onCheckedChange = onDumpGpt)
+            Text("Dump GPT")
+            Spacer(Modifier.weight(1f))
+            Button(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
+        }
+        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        if (state.parts.isEmpty()) {
+            Text("尚未读取 GPT。先连接设备并点击「刷新 GPT」。", color = MaterialTheme.colorScheme.secondary)
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                items(state.parts, key = { it.name }) { p ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable {
+                            onSelection(if (p.name in selected) selected - p.name else selected + p.name)
+                        }.padding(vertical = 2.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = p.name in selected, onCheckedChange = {
+                            onSelection(if (it) selected + p.name else selected - p.name)
+                        })
+                        Column(Modifier.weight(1f)) {
+                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
+                            Text(p.offset + " · " + p.length, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                }
+            }
+        }
+        Text("Flash Tools · 读取整个存储区域", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
+            OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) { Text("Read boot2") }
+            OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) { Text("Read RPMB") }
+        }
+    }
+}
+
+@Composable
+private fun WritePage(
+    state: State,
+    writeFiles: Map<String, String>,
+    onSelectFile: (String) -> Unit,
+    onPathChange: (String, String) -> Unit,
+    enabled: Boolean,
+    writeSelected: () -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Write partition(s)", style = MaterialTheme.typography.titleMedium)
+            Button(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
+        }
+        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(state.parts, key = { it.name }) { p ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(p.name, style = MaterialTheme.typography.titleSmall)
+                            Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        OutlinedTextField(
+                            value = writeFiles[p.name] ?: "",
+                            onValueChange = { onPathChange(p.name, it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("镜像路径") }
+                        )
+                        OutlinedButton(enabled = enabled, onClick = { onSelectFile(p.name) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("从手机选择镜像")
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-private fun requiresCommandConfirmation(line: String): Boolean {
-    val parts = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
-    if (parts.isEmpty()) return false
-    if (parts.first() == "python" || parts.first() == "python3") {
-        if (parts.size > 1 && parts[1] in setOf("mtk.py", "stage2.py")) {
-            parts.removeAt(0)
-            val script = parts.removeAt(0)
-            if (script == "stage2.py") {
-                val sub = parts.firstOrNull()
-                return sub in setOf("memwrite", "reboot", "seccfg")
+@Composable
+private fun ErasePage(
+    state: State,
+    selected: Set<String>,
+    onSelection: (Set<String>) -> Unit,
+    enabled: Boolean,
+    eraseSelected: () -> Unit,
+    eraseArea: (String) -> Unit
+) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Erase partition(s)", style = MaterialTheme.typography.titleMedium)
+            Button(
+                enabled = enabled && selected.isNotEmpty(),
+                onClick = eraseSelected,
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) { Text("Erase selected") }
+        }
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Checkbox(
+                checked = selected.size == state.parts.size && state.parts.isNotEmpty(),
+                onCheckedChange = { onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet()) }
+            )
+            Text("Select all partitions")
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            items(state.parts, key = { it.name }) { p ->
+                Row(
+                    Modifier.fillMaxWidth().clickable {
+                        onSelection(if (p.name in selected) selected - p.name else selected + p.name)
+                    },
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = p.name in selected, onCheckedChange = {
+                        onSelection(if (it) selected + p.name else selected - p.name)
+                    })
+                    Text(p.name, Modifier.weight(1f))
+                    Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
-    } else if (parts.first() == "mtk.py") {
-        parts.removeAt(0)
-    } else if (parts.first() in setOf("stage2", "stage2.py")) {
-        val sub = parts.getOrNull(1)
-        return sub in setOf("memwrite", "reboot", "seccfg")
+        Text("Erase special regions", style = MaterialTheme.typography.titleSmall)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("boot2") }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("RPMB") }
+        }
+        Text("擦除操作不可撤销。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+@Composable
+private fun FlashToolsPage(
+    writeFiles: Map<String, String>,
+    updateFile: (String, String) -> Unit,
+    importFile: (String) -> Unit,
+    enabled: Boolean,
+    quickRead: (String) -> Unit,
+    quickWrite: (String, String) -> Unit,
+    lock: () -> Unit,
+    unlock: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Read flash", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
+            OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Read preloader") }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) { Text("Read boot2") }
+            OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) { Text("Read RPMB") }
+        }
+        HorizontalDivider()
+        Text("Write flash", style = MaterialTheme.typography.titleMedium)
+        listOf("user" to "User flash image", "boot1" to "Preloader / Boot1 image", "boot2" to "Boot2 image", "rpmb" to "RPMB image").forEach { (area, title) ->
+            OutlinedTextField(
+                value = writeFiles["__flash_" + area] ?: "",
+                onValueChange = { updateFile("__flash_" + area, it) },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(title) }
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(enabled = enabled, onClick = { importFile(area) }, modifier = Modifier.weight(1f)) { Text("选择文件") }
+                Button(
+                    enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
+                    onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
+                    modifier = Modifier.weight(1f)
+                ) { Text("Write " + area) }
+            }
+        }
+        HorizontalDivider()
+        Text("Bootloader", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) { Text("Lock bootloader") }
+            Button(
+                enabled = enabled, onClick = unlock, modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) { Text("Unlock bootloader") }
+        }
+    }
+}
+
+@Composable
+private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Keys", style = MaterialTheme.typography.titleMedium)
+        Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Button(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
+        Text("密钥结果和保存信息：", style = MaterialTheme.typography.titleSmall)
+        LazyColumn(Modifier.weight(1f)) {
+            items(state.logs.takeLast(120)) { line ->
+                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommandPage(
+    commandLine: String,
+    onCommandChange: (String) -> Unit,
+    confirmation: String,
+    onConfirmationChange: (String) -> Unit,
+    needsConfirmation: Boolean,
+    enabled: Boolean,
+    run: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Advanced command console", style = MaterialTheme.typography.titleMedium)
+        Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        OutlinedTextField(
+            value = commandLine, onValueChange = onCommandChange,
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+            label = { Text("命令和参数") }
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("printgpt", "devices", "gettargetconfig", "logs", "da efuse", "stage2 memread 0x200000 0x100").forEach {
+                OutlinedButton(onClick = { onCommandChange(it) }) { Text(it) }
+            }
+        }
+        if (needsConfirmation) {
+            OutlinedTextField(
+                value = confirmation, onValueChange = onConfirmationChange,
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("输入确认语句") }, placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
+            )
+        }
+        Button(
+            enabled = enabled && commandLine.isNotBlank() && (!needsConfirmation || confirmation == BridgeApi.CONFIRM_PHRASE),
+            onClick = run, modifier = Modifier.fillMaxWidth()
+        ) { Text("执行原版命令") }
+        Text("完整 CLI 入口仍然可用：分区/闪存、DA、RPMB、BROM、Preloader、Meta、Payload、Stage2、脚本及多命令。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
+private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Debug Log", style = MaterialTheme.typography.titleMedium)
+        Text(state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            state.logs.takeLast(600).forEach { line ->
+                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        HorizontalDivider()
+        Text("备份文件", style = MaterialTheme.typography.titleSmall)
+        if (state.backups.isEmpty()) {
+            Text("暂无备份文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        } else {
+            LazyColumn(Modifier.heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                items(state.backups, key = { it.name }) { file ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Column(Modifier.weight(1f)) {
+                            Text(file.name, style = MaterialTheme.typography.bodySmall)
+                            Text(formatSize(file.bytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        }
+                        TextButton(enabled = enabled, onClick = { onExport(file.name) }) { Text("导出") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun queryDisplayName(context: Context, uri: Uri): String {
+    val cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+    return cursor?.use {
+        if (it.moveToFirst()) it.getString(0) else "upload_" + System.currentTimeMillis() + ".bin"
+    } ?: "upload_" + System.currentTimeMillis() + ".bin"
+}
+
+private fun quoteArg(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+private fun commandRisky(line: String): Boolean {
+    val args = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (args.isEmpty()) return false
+    if (args.firstOrNull() in setOf("stage2", "stage2.py")) {
+        return args.getOrNull(1) in setOf("memwrite", "reboot", "seccfg")
+    }
+    val parts = if (args.firstOrNull() in setOf("python", "python3") && args.size > 1) args.drop(2) else args
     val commands = setOf(
         "printgpt", "gpt", "r", "rl", "rf", "rs", "ro", "w", "wf", "wl", "wo",
         "e", "es", "ess", "footer", "fs", "reset", "meta", "meta2", "dumpbrom",
         "dumpsram", "dumppreloader", "payload", "crash", "brute", "gettargetconfig",
         "logs", "peek", "stage", "plstage", "da", "devices", "script", "multi"
     )
-    val commandIndex = parts.indexOfFirst { it in commands }
-    if (commandIndex < 0) return false
-    val command = parts[commandIndex]
-    val tail = parts.drop(commandIndex + 1)
-    if (command in setOf(
-            "w", "wf", "wl", "wo", "e", "es", "ess", "reset", "meta", "meta2",
-            "payload", "crash", "brute", "stage", "plstage", "dumpbrom",
-            "dumppreloader", "script", "multi"
-        )) return true
+    val index = parts.indexOfFirst { it in commands }
+    if (index < 0) return false
+    val command = parts[index]
+    val tail = parts.drop(index + 1)
+    if (command in setOf("w", "wf", "wl", "wo", "e", "es", "ess", "reset", "meta", "meta2", "payload", "crash", "brute", "stage", "plstage", "dumpbrom", "dumppreloader", "script", "multi")) return true
     if (command == "fs" && "--rw" in tail) return true
     if (command == "da" && tail.isNotEmpty()) {
-        val sub = tail[0]
-        if (sub in setOf("poke", "seccfg", "patchmodem", "vbmeta")) return true
-        if (sub == "rpmb" && tail.size > 1 && tail[1] in setOf("w", "e", "a")) return true
-        if (sub == "imei" && "--write" in tail) return true
+        if (tail[0] in setOf("poke", "seccfg", "patchmodem", "vbmeta")) return true
+        if (tail[0] == "rpmb" && tail.size > 1 && tail[1] in setOf("w", "e", "a")) return true
+        if (tail[0] == "imei" && "--write" in tail) return true
     }
     return false
 }

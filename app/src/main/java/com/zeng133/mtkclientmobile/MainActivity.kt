@@ -51,7 +51,6 @@ import top.yukonga.miuix.kmp.basic.NavigationBar as MiuixNavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarDisplayMode
 import top.yukonga.miuix.kmp.basic.NavigationBarItem as MiuixNavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Surface as MiuixSurface
 import top.yukonga.miuix.kmp.basic.Switch as MiuixSwitch
 import top.yukonga.miuix.kmp.basic.Text
@@ -300,7 +299,7 @@ private fun HorizontalDivider(
 
 /** Secondary action button using the official Miuix Button component. */
 @Composable
-private fun OutlinedButton(
+private fun MiuixSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
@@ -339,7 +338,7 @@ private fun MtkApp() {
     var preloaderPath by remember { mutableStateOf(prefs.getString("preloader", "") ?: "") }
     var serialPort by remember { mutableStateOf(prefs.getString("serial_port", "") ?: "") }
     var iot by remember { mutableStateOf(prefs.getBoolean("iot", false)) }
-    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "System") ?: "System") }
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", null) ?: if (prefs.contains("dark_mode")) { if (prefs.getBoolean("dark_mode", false)) "Dark" else "Light" } else "System") }
     var showConnectionSettings by remember { mutableStateOf(false) }
     var pendingUploadTarget by remember { mutableStateOf("") }
     var pendingDownloadName by remember { mutableStateOf("") }
@@ -553,7 +552,8 @@ private fun MtkApp() {
                     scrollBehavior = scrollBehavior,
                     actions = {
                         if (state.running) {
-                            MiuixButton(
+                            MiuixTextButton(
+                                text = if (state.stopRequested) "停止中" else "停止",
                                 enabled = !state.stopRequested,
                                 onClick = {
                                     scope.launch {
@@ -564,14 +564,8 @@ private fun MtkApp() {
                                             message = "停止失败：" + e.message
                                         }
                                     }
-                                },
-                                colors = MiuixButtonDefaults.buttonColors(
-                                    color = MiuixTheme.colorScheme.error,
-                                    contentColor = MiuixTheme.colorScheme.onError
-                                )
-                            ) {
-                                Text(if (state.stopRequested) "停止中" else "停止")
-                            }
+                                }
+                            )
                         }
                     }
                 )
@@ -872,7 +866,7 @@ private fun MtkApp() {
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(
+                        MiuixSecondaryButton(
                             onClick = {
                                 showConfirm = false
                                 pendingCommands = emptyList()
@@ -987,7 +981,7 @@ private fun DeviceDashboard(
                         modifier = Modifier.weight(1f),
                         colors = MiuixButtonDefaults.buttonColorsPrimary()
                     ) { Text("启动后端", style = MiuixTheme.textStyles.body2) }
-                    OutlinedButton(
+                    MiuixSecondaryButton(
                         onClick = onTestConnection,
                         enabled = token.isNotBlank(),
                         modifier = Modifier.weight(1f)
@@ -1010,10 +1004,10 @@ private fun DeviceDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedButton(onClick = onImportPreloader, modifier = Modifier.weight(1f)) {
+                        MiuixSecondaryButton(onClick = onImportPreloader, modifier = Modifier.weight(1f)) {
                             Text("选择 Preloader", style = MiuixTheme.textStyles.body2)
                         }
-                        OutlinedButton(onClick = onImportLoader, modifier = Modifier.weight(1f)) {
+                        MiuixSecondaryButton(onClick = onImportLoader, modifier = Modifier.weight(1f)) {
                             Text("选择 DA Loader", style = MiuixTheme.textStyles.body2)
                         }
                     }
@@ -1098,7 +1092,7 @@ private fun ReadPage(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text("分区读取", style = MiuixTheme.textStyles.title3)
-            OutlinedButton(onClick = readGpt, enabled = enabled) {
+            MiuixSecondaryButton(onClick = readGpt, enabled = enabled) {
                 Text("刷新 GPT", style = MiuixTheme.textStyles.body2)
             }
         }
@@ -1208,12 +1202,12 @@ private fun ReadPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            MiuixSecondaryButton(
                 enabled = enabled,
                 onClick = { quickRead("user") },
                 modifier = Modifier.weight(1f)
             ) { Text("User Flash", style = MiuixTheme.textStyles.body2) }
-            OutlinedButton(
+            MiuixSecondaryButton(
                 enabled = enabled,
                 onClick = { quickRead("boot1") },
                 modifier = Modifier.weight(1f)
@@ -1223,12 +1217,12 @@ private fun ReadPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(
+            MiuixSecondaryButton(
                 enabled = enabled,
                 onClick = { quickRead("boot2") },
                 modifier = Modifier.weight(1f)
             ) { Text("Boot2", style = MiuixTheme.textStyles.body2) }
-            OutlinedButton(
+            MiuixSecondaryButton(
                 enabled = enabled,
                 onClick = { quickRead("rpmb") },
                 modifier = Modifier.weight(1f)
@@ -1258,7 +1252,7 @@ private fun WritePage(
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
         )
-        OutlinedButton(
+        MiuixSecondaryButton(
             enabled = enabled,
             onClick = onSelectMany,
             modifier = Modifier.fillMaxWidth()
@@ -1309,7 +1303,7 @@ private fun WritePage(
                                 singleLine = true,
                                 label = "镜像路径"
                             )
-                            OutlinedButton(
+                            MiuixSecondaryButton(
                                 enabled = enabled,
                                 onClick = { onSelectFile(part.name) },
                                 modifier = Modifier.fillMaxWidth()
@@ -1426,13 +1420,13 @@ private fun ErasePage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
+            MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
                 Text("Preloader", style = MiuixTheme.textStyles.footnote1)
             }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
+            MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
                 Text("Boot2", style = MiuixTheme.textStyles.footnote1)
             }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
+            MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
                 Text("RPMB", style = MiuixTheme.textStyles.footnote1)
             }
         }
@@ -1474,10 +1468,10 @@ private fun FlashToolsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) {
                         Text("User Flash", style = MiuixTheme.textStyles.body2)
                     }
-                    OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) {
                         Text("Preloader", style = MiuixTheme.textStyles.body2)
                     }
                 }
@@ -1485,10 +1479,10 @@ private fun FlashToolsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) {
                         Text("Boot2", style = MiuixTheme.textStyles.body2)
                     }
-                    OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) {
                         Text("RPMB", style = MiuixTheme.textStyles.body2)
                     }
                 }
@@ -1516,7 +1510,7 @@ private fun FlashToolsPage(
                         singleLine = true,
                         label = title
                     )
-                    OutlinedButton(
+                    MiuixSecondaryButton(
                         enabled = enabled,
                         onClick = { importFile(area) },
                         modifier = Modifier.fillMaxWidth()
@@ -1555,13 +1549,13 @@ private fun FlashToolsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
                         Text("Preloader", style = MiuixTheme.textStyles.footnote1)
                     }
-                    OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
                         Text("Boot2", style = MiuixTheme.textStyles.footnote1)
                     }
-                    OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
                         Text("RPMB", style = MiuixTheme.textStyles.footnote1)
                     }
                 }
@@ -1580,7 +1574,7 @@ private fun FlashToolsPage(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) {
                         Text("Lock", style = MiuixTheme.textStyles.body2)
                     }
                     MiuixButton(
@@ -1653,7 +1647,7 @@ private fun FlashToolsPage(
                     singleLine = true,
                     label = "输入镜像路径"
                 )
-                OutlinedButton(
+                MiuixSecondaryButton(
                     enabled = enabled,
                     onClick = { importFile("offset") },
                     modifier = Modifier.fillMaxWidth()
@@ -1726,7 +1720,7 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
             }
         }
         state.backups.filter { it.name.startsWith("hwparam_") && it.name.endsWith(".json") }.firstOrNull()?.let { file ->
-            OutlinedButton(enabled = enabled, onClick = { onExport(file.name) }, modifier = Modifier.fillMaxWidth()) {
+            MiuixSecondaryButton(enabled = enabled, onClick = { onExport(file.name) }, modifier = Modifier.fillMaxWidth()) {
                 Text("导出 hwparam.json · " + formatSize(file.bytes))
             }
         }
@@ -1759,7 +1753,7 @@ private fun CommandPage(
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("printgpt", "devices", "gettargetconfig", "logs", "da efuse", "stage2 memread 0x200000 0x100").forEach {
-                OutlinedButton(onClick = { onCommandChange(it) }) { Text(it) }
+                MiuixSecondaryButton(onClick = { onCommandChange(it) }) { Text(it) }
             }
         }
         if (needsConfirmation) {

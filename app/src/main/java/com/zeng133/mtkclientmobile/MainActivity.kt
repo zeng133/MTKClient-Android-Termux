@@ -284,14 +284,120 @@ private fun LinearProgressIndicator(
 private fun HorizontalDivider(
     modifier: Modifier = Modifier,
     thickness: androidx.compose.ui.unit.Dp = 1.dp,
-    color: androidx.compose.ui.graphics.Color = MiuixTheme.colorScheme.outline
+    color: Color = MiuixTheme.colorScheme.dividerLine
 ) {
     MiuixHorizontalDivider(modifier = modifier, thickness = thickness, color = color)
 }
 
+/** Miuix outlined action surface: keeps the library's interaction feedback and theme colors. */
+@Composable
+private fun OutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit
+) {
+    val borderColor = if (enabled) MiuixTheme.colorScheme.outline else MiuixTheme.colorScheme.disabledOnSurface
+    MiuixSurface(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = MiuixTheme.colorScheme.surface,
+        contentColor = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledOnSurface,
+        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.defaultMinSize(minHeight = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            content = content
+        )
+    }
+}
+
+/** File pickers use Miuix overlay dialogs rather than Material dropdown menus. */
+@Composable
+private fun DropdownMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    OverlayDialog(
+        show = expanded,
+        title = "选择文件",
+        onDismissRequest = onDismissRequest,
+        maxWidth = 420.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun DropdownMenuItem(
+    text: @Composable () -> Unit,
+    onClick: () -> Unit
+) {
+    MiuixSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MiuixTheme.colorScheme.surfaceContainer,
+        contentColor = MiuixTheme.colorScheme.onSurfaceContainer,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            text()
+        }
+    }
+}
+
+@Composable
+private fun RowScope.MiuixNavDestination(
+    label: String,
+    symbol: VariableSymbol,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    MiuixSurface(
+        onClick = onClick,
+        modifier = Modifier.weight(1f).padding(horizontal = 3.dp, vertical = 4.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MiuixTheme.colorScheme.tertiaryContainer else Color.Transparent,
+        contentColor = if (selected) MiuixTheme.colorScheme.onTertiaryContainer else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        shadowElevation = 0.dp
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            MiuixIcon(
+                painter = rememberSymbolPainter(symbol),
+                contentDescription = label,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote2,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
 private enum class Page(val title: String) {
     READ("读取"), WRITE("写入"), ERASE("擦除"), TOOLS("Flash Tools"),
-    KEYS("Keys"), COMMAND("命令"), LOG("Debug Log")
+    KEYS("Keys"), COMMAND("命令"), LOG("Debug Log"), MORE("更多")
 }
 
 @Composable

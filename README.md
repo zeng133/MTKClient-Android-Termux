@@ -8,7 +8,7 @@ Android 原生 Compose 图形界面，调用 Termux 中已经配置好的 MTKCli
 
 ## 设计
 
-- Android App：Jetpack Compose，显示后端状态、GPT 分区、备份操作和实时日志。
+- Android App：Jetpack Compose + 官方 Miuix UI，显示后端状态、GPT 分区、备份操作和实时日志。
 - Termux 后端：本机 HTTP 服务，仅监听 `127.0.0.1:18765`，使用随机 Bearer token。
 - MTKClient：调用用户现有的 `~/mtkclient` 和 `~/mtk-venv/bin/python`，不复制或修改 MTKClient 核心代码。
 - 每次 GPT 或分区读取都启动独立 MTKClient 子进程，避免 PyUSB/libusb context 被旧进程缓存。
@@ -74,6 +74,11 @@ gradle --no-daemon :app:assembleDebug
 APK 输出位置：
 
 `app/build/outputs/apk/debug/app-debug.apk`
+
+
+### Miuix 界面
+
+Android UI 已接入官方 [compose-miuix-ui/miuix](https://github.com/compose-miuix-ui/miuix)（`top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06`）。当前主界面使用 Miuix Theme、SmallTopAppBar、TabRow、Card、TextField、Checkbox、Switch 和进度条组件；浅色/深色主题由 App 内的主题开关控制。Miuix 上游目前将该库标记为实验性项目，后续版本升级需重新跑 Android 构建与界面回归。
 
 ## Android 原版 GUI 布局
 

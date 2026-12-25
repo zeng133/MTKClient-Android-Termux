@@ -512,11 +512,14 @@ def launch_simple(kind: str, argv: list[str], output: Path | None = None, persis
     launch_argv(argv, kind, output=output, persist_gpt=persist_gpt)
 
 
-def publish_hwparam() -> Path | None:
-    """Copy the DA-generated hwparam.json into the user-visible backup directory."""
+def publish_hwparam(previous_mtime_ns: int | None = None) -> Path | None:
+    """Copy a newly generated DA hwparam.json into the user-visible backup directory."""
     source = MTK_DIR / "hwparam.json"
     if not source.is_file():
         add_log("[GUI] DA 未生成 hwparam.json 文件。")
+        return None
+    if previous_mtime_ns is not None and source.stat().st_mtime_ns <= previous_mtime_ns:
+        add_log("[GUI] hwparam.json 没有更新，未导出旧密钥文件。")
         return None
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     target = BACKUP_DIR / f"hwparam_{stamp}.json"
@@ -577,6 +580,19 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                     job["progress"] = int(((index - 1) / len(commands)) * 100)
                 label = shlex.join(argv)
                 add_log(f"[GUI] [{index}/{len(commands)}] {label}")
+                cmd_index = find_command_index(argv)
+                is_key_generation = (
+                    cmd_index >= 0
+                    and argv[cmd_index] == "da"
+                    and len(argv) > cmd_index + 1
+                    and argv[cmd_index + 1] == "generatekeys"
+                )
+                hwparam_mtime_before = None
+                if is_key_generation:
+                    try:
+                        hwparam_mtime_before = (MTK_DIR / "hwparam.json").stat().st_mtime_ns
+                    except OSError:
+                        pass
                 proc = subprocess.Popen(
                     command_for_argv(argv),
                     cwd=str(MTK_DIR),
@@ -604,16 +620,8 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                 with lock:
                     was_cancelled = cancel_requested
                     active_process = None
-                cmd_index = find_command_index(argv)
-                if (
-                    not was_cancelled
-                    and final_code == 0
-                    and cmd_index >= 0
-                    and argv[cmd_index] == "da"
-                    and len(argv) > cmd_index + 1
-                    and argv[cmd_index + 1] == "generatekeys"
-                ):
-                    generated = publish_hwparam()
+                if not was_cancelled and final_code == 0 and is_key_generation:
+                    generated = publish_hwparam(hwparam_mtime_before)
                     if generated is not None:
                         outputs.append(generated)
                 if was_cancelled or final_code != 0:

@@ -33,6 +33,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.ui.state.ToggleableState
+import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
@@ -554,7 +555,7 @@ private fun MtkApp() {
                                     message = "启动失败：" + e.message
                                 }
                             }) { Text("启动后端") }
-                            Button(enabled = token.isNotBlank(), onClick = {
+                            MiuixButton(enabled = token.isNotBlank(), onClick = {
                                 scope.launch {
                                     try {
                                         state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
@@ -564,7 +565,7 @@ private fun MtkApp() {
                                     }
                                 }
                             }) { Text("测试连接") }
-                            Button(enabled = !state.running && token.isNotBlank(), onClick = {
+                            MiuixButton(enabled = !state.running && token.isNotBlank(), onClick = {
                                 scope.launch {
                                     busy = true
                                     try {
@@ -814,7 +815,7 @@ private fun ReadPage(
             Checkbox(checked = dumpGpt, onCheckedChange = onDumpGpt)
             Text("Dump GPT")
             Spacer(Modifier.weight(1f))
-            Button(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
+            MiuixButton(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
         }
         Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         if (state.parts.isEmpty()) {
@@ -867,7 +868,7 @@ private fun WritePage(
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Write partition(s)", style = MaterialTheme.typography.titleMedium)
-            Button(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
+            MiuixButton(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
         }
         Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         OutlinedButton(enabled = enabled, onClick = onSelectMany, modifier = Modifier.fillMaxWidth()) {
@@ -1128,7 +1129,7 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Keys", style = MaterialTheme.typography.titleMedium)
         Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-        Button(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
+        MiuixButton(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
         val keyRows = state.logs.mapNotNull { line ->
             val match = Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})").find(line)
             if (match != null) match.groupValues[1] to match.groupValues[2] else null
@@ -1192,7 +1193,7 @@ private fun CommandPage(
                 label = { Text("输入确认语句") }, placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
             )
         }
-        Button(
+        MiuixButton(
             enabled = enabled && commandLine.isNotBlank() && (!needsConfirmation || confirmation == BridgeApi.CONFIRM_PHRASE),
             onClick = run, modifier = Modifier.fillMaxWidth()
         ) { Text("执行原版命令") }

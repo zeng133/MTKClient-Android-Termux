@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import threading
@@ -511,6 +512,19 @@ def launch_simple(kind: str, argv: list[str], output: Path | None = None, persis
     launch_argv(argv, kind, output=output, persist_gpt=persist_gpt)
 
 
+def publish_hwparam() -> Path | None:
+    """Copy the DA-generated hwparam.json into the user-visible backup directory."""
+    source = MTK_DIR / "hwparam.json"
+    if not source.is_file():
+        add_log("[GUI] DA 未生成 hwparam.json 文件。")
+        return None
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    target = BACKUP_DIR / f"hwparam_{stamp}.json"
+    shutil.copy2(source, target)
+    add_log(f"[GUI] 密钥参数文件已保存到：{target}")
+    return target
+
+
 def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "") -> None:
     """Run a checked list of upstream CLI commands as one cancellable GUI task."""
     global job, active_process, cancel_requested
@@ -590,6 +604,18 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                 with lock:
                     was_cancelled = cancel_requested
                     active_process = None
+                cmd_index = find_command_index(argv)
+                if (
+                    not was_cancelled
+                    and final_code == 0
+                    and cmd_index >= 0
+                    and argv[cmd_index] == "da"
+                    and len(argv) > cmd_index + 1
+                    and argv[cmd_index + 1] == "generatekeys"
+                ):
+                    generated = publish_hwparam()
+                    if generated is not None:
+                        outputs.append(generated)
                 if was_cancelled or final_code != 0:
                     failed_command = label
                     if final_code != 0:

@@ -75,6 +75,28 @@ APK 输出位置：
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
+## Android 原版 GUI 布局
+
+当前 Android App 正在按上游 `mtk_gui.py` 的主窗口组织方式还原功能，采用原生 Compose 控件，而不是在 Android 中运行 Qt：
+
+- **读取（Read partition(s)）**：GPT 分区列表、全选、Dump GPT、读取多个选定分区；另有 User flash、Preloader/Boot1、Boot2 和 RPMB 快捷读取。
+- **写入（Write partition(s)）**：按 GPT 分区选择镜像文件，支持从 Android 系统文件选择器导入镜像到 Termux；Flash Tools 中提供 User、Boot1、Boot2、RPMB 整区写入入口。
+- **擦除（Erase partition(s)）**：选择多个 GPT 分区批量擦除，并提供 Preloader/Boot1、Boot2、RPMB 专用入口。
+- **Flash Tools**：整区读取/写入、Bootloader Lock/Unlock。
+- **Keys**：调用原版 DA 密钥生成流程，运行输出在页面日志中显示。
+- **Debug Log**：实时显示 MTKClient 输出，并列出备份文件；可用 Android「创建文件」界面导出备份。
+- **连接设置**：DA Loader、Preloader、IoT 和 Serial Port 参数。
+- **高级命令**：保留完整 mtk.py / stage2.py 命令控制台，供未制作表单的高级功能使用。
+
+### Android 文件交互
+
+1. 在写入页面为目标分区点击「从手机选择镜像」。
+2. 选择文件后，App 会上传到 Termux 后端的 `~/.config/mtkclient-gui/inbox/`，并自动填入该分区路径。
+3. 在 Flash Tools 页面可分别导入 User、Preloader、Boot2、RPMB 镜像。
+4. 读取结果暂存于 `~/mtk-backup/`；在 Debug Log 页面点击文件旁的「导出」，再选择手机的保存位置。
+
+读取、写入和擦除批次会作为单个任务运行，停止按钮会终止当前批次。进度条显示批次步骤进度；MTKClient 的详细字节进度仍以日志为准。
+
 ## 原版 MTKClient 命令控制台
 
 Android App 的「原版命令」页面提供通用命令输入框，执行当前 Termux 中 `~/mtkclient/mtk.py` 支持的命令。输入时不需要写 `python mtk.py` 前缀。例如：

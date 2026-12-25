@@ -1096,56 +1096,151 @@ private fun ReadPage(
     readGpt: () -> Unit,
     quickRead: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Read partition(s)", style = MiuixTheme.textStyles.title3)
-            OutlinedButton(enabled = enabled, onClick = readGpt) { Text("刷新 GPT") }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text("分区读取", style = MiuixTheme.textStyles.title3)
+            OutlinedButton(onClick = readGpt, enabled = enabled) {
+                Text("刷新 GPT", style = MiuixTheme.textStyles.body2)
+            }
         }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Checkbox(
-                checked = selected.size == state.parts.size && state.parts.isNotEmpty(),
-                onCheckedChange = { onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet()) }
-            )
-            Text("Select all partitions")
-            Spacer(Modifier.width(6.dp))
-            Checkbox(checked = dumpGpt, onCheckedChange = onDumpGpt)
-            Text("Dump GPT")
-            Spacer(Modifier.weight(1f))
-            MiuixButton(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
-        }
-        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        if (state.parts.isEmpty()) {
-            Text("尚未读取 GPT。先连接设备并点击「刷新 GPT」。", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(state.parts, key = { it.name }) { p ->
-                    Row(
-                        Modifier.fillMaxWidth().clickable {
-                            onSelection(if (p.name in selected) selected - p.name else selected + p.name)
-                        }.padding(vertical = 2.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Checkbox(checked = p.name in selected, onCheckedChange = {
-                            onSelection(if (it) selected + p.name else selected - p.name)
-                        })
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MiuixTheme.textStyles.body2)
-                            Text(p.offset + " · " + p.length, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        MiuixCard(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = state.parts.isNotEmpty() && selected.size == state.parts.size,
+                        onCheckedChange = {
+                            onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet())
                         }
-                        Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1)
-                    }
-                    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
+                    )
+                    Text("全选分区", style = MiuixTheme.textStyles.body2)
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(checked = dumpGpt, onCheckedChange = onDumpGpt)
+                    Text("同时备份 GPT", style = MiuixTheme.textStyles.body2)
                 }
             }
         }
-        Text("Flash Tools · 读取整个存储区域", style = MiuixTheme.textStyles.subtitle)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
-            OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
+        MiuixButton(
+            enabled = enabled && selected.isNotEmpty(),
+            onClick = readSelected,
+            modifier = Modifier.fillMaxWidth(),
+            colors = MiuixButtonDefaults.buttonColorsPrimary()
+        ) {
+            Text("读取已选分区（${selected.size}）")
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) { Text("Read boot2") }
-            OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) { Text("Read RPMB") }
+        Text(
+            "GPT 分区：${state.parts.size} 项 · 已选 ${selected.size} 项",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        if (state.parts.isEmpty()) {
+            MiuixCard(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("尚未读取 GPT", style = MiuixTheme.textStyles.subtitle)
+                    Text(
+                        "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(state.parts, key = { it.name }) { part ->
+                    MiuixSurface(
+                        onClick = {
+                            onSelection(if (part.name in selected) selected - part.name else selected + part.name)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color.Transparent,
+                        contentColor = MiuixTheme.colorScheme.onBackground,
+                        shadowElevation = 0.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = part.name in selected,
+                                onCheckedChange = {
+                                    onSelection(if (it) selected + part.name else selected - part.name)
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(part.name, style = MiuixTheme.textStyles.body2)
+                                Text(
+                                    part.offset + " · " + part.length,
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                formatSize(part.bytes),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+        Text("整区读取", style = MiuixTheme.textStyles.subtitle)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = enabled,
+                onClick = { quickRead("user") },
+                modifier = Modifier.weight(1f)
+            ) { Text("User Flash", style = MiuixTheme.textStyles.body2) }
+            OutlinedButton(
+                enabled = enabled,
+                onClick = { quickRead("boot1") },
+                modifier = Modifier.weight(1f)
+            ) { Text("Preloader", style = MiuixTheme.textStyles.body2) }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                enabled = enabled,
+                onClick = { quickRead("boot2") },
+                modifier = Modifier.weight(1f)
+            ) { Text("Boot2", style = MiuixTheme.textStyles.body2) }
+            OutlinedButton(
+                enabled = enabled,
+                onClick = { quickRead("rpmb") },
+                modifier = Modifier.weight(1f)
+            ) { Text("RPMB", style = MiuixTheme.textStyles.body2) }
         }
     }
 }
@@ -1161,49 +1256,92 @@ private fun WritePage(
     enabled: Boolean,
     writeSelected: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Write partition(s)", style = MiuixTheme.textStyles.title3)
-            MiuixButton(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("分区写入", style = MiuixTheme.textStyles.title3)
+        Text(
+            "先导入 .bin / .img 镜像，再为目标分区指定文件。写入前请核对设备和分区。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        OutlinedButton(
+            enabled = enabled,
+            onClick = onSelectMany,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("批量选择镜像 · 按文件名自动匹配分区", style = MiuixTheme.textStyles.body2)
         }
-        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-        OutlinedButton(enabled = enabled, onClick = onSelectMany, modifier = Modifier.fillMaxWidth()) {
-            Text("Select from directory · 多选镜像并按分区名匹配")
-        }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(state.parts, key = { it.name }) { p ->
-                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                    Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(p.name, style = MiuixTheme.textStyles.subtitle)
-                            Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        }
-                        MiuixTextField(
-                            value = writeFiles[p.name] ?: "",
-                            onValueChange = { onPathChange(p.name, it) },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            label = "镜像路径"
-                        )
-                        var expanded by remember(p.name) { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(enabled = enabled, onClick = { onSelectFile(p.name) }, modifier = Modifier.weight(1f)) {
-                                Text("从手机选择镜像")
+        MiuixButton(
+            enabled = enabled && state.parts.any { !writeFiles[it.name].isNullOrBlank() },
+            onClick = writeSelected,
+            modifier = Modifier.fillMaxWidth(),
+            colors = MiuixButtonDefaults.buttonColorsPrimary()
+        ) { Text("写入已配置分区") }
+        if (state.parts.isEmpty()) {
+            MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                Text(
+                    "请先在「读取」页面刷新 GPT，获取分区列表后再选择镜像。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(state.parts, key = { it.name }) { part ->
+                    MiuixCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        insideMargin = PaddingValues(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(part.name, style = MiuixTheme.textStyles.subtitle)
+                                Text(
+                                    formatSize(part.bytes),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
                             }
-                            Box(Modifier.weight(1f)) {
-                                OutlinedButton(enabled = uploadedFiles.isNotEmpty(), onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
-                                    Text("选择已导入文件")
-                                }
-                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    uploadedFiles.forEach { remote ->
-                                        DropdownMenuItem(
-                                            text = { Text(remote.name, maxLines = 1) },
-                                            onClick = {
-                                                onPathChange(p.name, remote.path)
-                                                expanded = false
-                                            }
-                                        )
-                                    }
+                            MiuixTextField(
+                                value = writeFiles[part.name] ?: "",
+                                onValueChange = { onPathChange(part.name, it) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true,
+                                label = "镜像路径"
+                            )
+                            var expanded by remember(part.name) { mutableStateOf(false) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    enabled = enabled,
+                                    onClick = { onSelectFile(part.name) },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("手机文件", style = MiuixTheme.textStyles.body2) }
+                                OutlinedButton(
+                                    enabled = uploadedFiles.isNotEmpty(),
+                                    onClick = { expanded = true },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("已导入文件", style = MiuixTheme.textStyles.body2) }
+                            }
+                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                uploadedFiles.forEach { remote ->
+                                    DropdownMenuItem(
+                                        text = { Text(remote.name, maxLines = 1, style = MiuixTheme.textStyles.body2) },
+                                        onClick = {
+                                            onPathChange(part.name, remote.path)
+                                            expanded = false
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -1223,45 +1361,100 @@ private fun ErasePage(
     eraseSelected: () -> Unit,
     eraseArea: (String) -> Unit
 ) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Erase partition(s)", style = MiuixTheme.textStyles.title3)
-            Button(
-                enabled = enabled && selected.isNotEmpty(),
-                onClick = eraseSelected,
-                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
-            ) { Text("Erase selected") }
-        }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("分区擦除", style = MiuixTheme.textStyles.title3)
+        Text(
+            "擦除会永久删除目标分区数据。请确认设备、分区名称和备份情况。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.error
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
-                checked = selected.size == state.parts.size && state.parts.isNotEmpty(),
-                onCheckedChange = { onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet()) }
+                checked = state.parts.isNotEmpty() && selected.size == state.parts.size,
+                onCheckedChange = {
+                    onSelection(if (it) state.parts.map { part -> part.name }.toSet() else emptySet())
+                }
             )
-            Text("Select all partitions")
+            Text("全选分区", style = MiuixTheme.textStyles.body2)
+            Spacer(Modifier.weight(1f))
+            Text(
+                "已选 ${selected.size} 项",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
         }
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            items(state.parts, key = { it.name }) { p ->
-                Row(
-                    Modifier.fillMaxWidth().clickable {
-                        onSelection(if (p.name in selected) selected - p.name else selected + p.name)
-                    },
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                ) {
-                    Checkbox(checked = p.name in selected, onCheckedChange = {
-                        onSelection(if (it) selected + p.name else selected - p.name)
-                    })
-                    Text(p.name, Modifier.weight(1f))
-                    Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1)
+        MiuixButton(
+            enabled = enabled && selected.isNotEmpty(),
+            onClick = eraseSelected,
+            modifier = Modifier.fillMaxWidth(),
+            colors = MiuixButtonDefaults.buttonColors(
+                color = MiuixTheme.colorScheme.error,
+                contentColor = MiuixTheme.colorScheme.onError
+            )
+        ) { Text("擦除已选分区") }
+        if (state.parts.isEmpty()) {
+            MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                Text(
+                    "尚未读取 GPT。请先连接设备并读取分区表。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                items(state.parts, key = { it.name }) { part ->
+                    MiuixSurface(
+                        onClick = {
+                            onSelection(if (part.name in selected) selected - part.name else selected + part.name)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color.Transparent,
+                        contentColor = MiuixTheme.colorScheme.onBackground,
+                        shadowElevation = 0.dp
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = part.name in selected,
+                                onCheckedChange = {
+                                    onSelection(if (it) selected + part.name else selected - part.name)
+                                }
+                            )
+                            Text(part.name, modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
+                            Text(
+                                formatSize(part.bytes),
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                    }
+                    HorizontalDivider()
                 }
             }
         }
-        Text("Erase special regions", style = MiuixTheme.textStyles.subtitle)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("boot2") }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("RPMB") }
+        Text("特殊区域", style = MiuixTheme.textStyles.subtitle)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
+                Text("Preloader", style = MiuixTheme.textStyles.footnote1)
+            }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
+                Text("Boot2", style = MiuixTheme.textStyles.footnote1)
+            }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
+                Text("RPMB", style = MiuixTheme.textStyles.footnote1)
+            }
         }
-        Text("擦除操作不可撤销。", color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
     }
 }
 

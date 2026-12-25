@@ -118,13 +118,13 @@ def add_log(line: str) -> None:
             del logs[:len(logs) - 1600]
 
         # Device details are derived only from actual MTKClient output.
-        match = re.search(r"\\bCPU\\s*:\\s*([^\\r\\n]+)", line, re.IGNORECASE)
+        match = re.search(r"\bCPU\s*:\s*([^\r\n]+)", line, re.IGNORECASE)
         if match:
             device_info["chip"] = match.group(1).strip()
-        match = re.search(r"\\bHW code\\s*:\\s*(0x[0-9a-fA-F]+)", line, re.IGNORECASE)
+        match = re.search(r"\bHW code\s*:\s*(0x[0-9a-fA-F]+)", line, re.IGNORECASE)
         if match:
             device_info["hwcode"] = match.group(1).lower()
-        match = re.search(r"Device is in\\s+(BROM|Preloader|DA)[ -]Mode", line, re.IGNORECASE)
+        match = re.search(r"Device is in\s+(BROM|Preloader|DA)[ -]Mode", line, re.IGNORECASE)
         if match:
             mode = match.group(1)
             device_info["mode"] = "BROM" if mode.lower() == "brom" else mode.title()
@@ -141,7 +141,7 @@ def add_log(line: str) -> None:
 
         # Original MTKClient progress bars report a percentage in stdout.
         if "progress:" in line.lower():
-            match = re.search(r"([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%", line)
+            match = re.search(r"([0-9]{1,3}(?:\.[0-9]+)?)\s*%", line)
             if match:
                 percent = max(0.0, min(100.0, float(match.group(1))))
                 step = max(1, int(job.get("step", 1)))

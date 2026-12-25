@@ -597,12 +597,12 @@ private fun MtkApp() {
                                 Switch(checked = darkMode, onCheckedChange = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
                                 Text("深色")
                             }
-                            OutlinedTextField(
+                            MiuixTextField(
                                 value = serialPort,
                                 onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
-                                label = { Text("Serial Port（可选）") }
+                                label = "Serial Port（可选）"
                             )
                         }
                     }
@@ -882,12 +882,12 @@ private fun WritePage(
                             Text(p.name, style = MaterialTheme.typography.titleSmall)
                             Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
                         }
-                        OutlinedTextField(
+                        MiuixTextField(
                             value = writeFiles[p.name] ?: "",
                             onValueChange = { onPathChange(p.name, it) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("镜像路径") }
+                            label = "镜像路径"
                         )
                         var expanded by remember(p.name) { mutableStateOf(false) }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1005,12 +1005,12 @@ private fun FlashToolsPage(
         HorizontalDivider()
         Text("Write flash", style = MaterialTheme.typography.titleMedium)
         listOf("user" to "User flash image", "boot1" to "Preloader / Boot1 image", "boot2" to "Boot2 image", "rpmb" to "RPMB image").forEach { (area, title) ->
-            OutlinedTextField(
+            MiuixTextField(
                 value = writeFiles["__flash_" + area] ?: "",
                 onValueChange = { updateFile("__flash_" + area, it) },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text(title) }
+                label = title
             )
             var expanded by remember(area) { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1066,13 +1066,13 @@ private fun FlashToolsPage(
             }
         }
         Text("Read at offset", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        MiuixTextField(
             value = readOffsetValue, onValueChange = { readOffsetValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始字节偏移") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
         )
-        OutlinedTextField(
+        MiuixTextField(
             value = readLengthValue, onValueChange = { readLengthValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("读取长度（字节）") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "读取长度（字节）"
         )
         OutlinedButton(
             enabled = enabled && readOffsetValue.isNotBlank() && readLengthValue.isNotBlank(),
@@ -1082,18 +1082,18 @@ private fun FlashToolsPage(
 
         HorizontalDivider()
         Text("Write at offset", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        MiuixTextField(
             value = writeOffsetValue, onValueChange = { writeOffsetValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始字节偏移") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
         )
-        OutlinedTextField(
+        MiuixTextField(
             value = writeLengthValue, onValueChange = { writeLengthValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("写入长度（字节）") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "写入长度（字节）"
         )
-        OutlinedTextField(
+        MiuixTextField(
             value = writeFiles["__flash_offset"] ?: "",
             onValueChange = { updateFile("__flash_offset", it) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("输入镜像路径") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "输入镜像路径"
         )
         OutlinedButton(enabled = enabled, onClick = { importFile("offset") }, modifier = Modifier.fillMaxWidth()) {
             Text("从手机选择写入镜像")
@@ -1106,13 +1106,13 @@ private fun FlashToolsPage(
 
         HorizontalDivider()
         Text("Erase at offset", style = MaterialTheme.typography.titleSmall)
-        OutlinedTextField(
+        MiuixTextField(
             value = eraseStartSector, onValueChange = { eraseStartSector = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("起始扇区") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始扇区"
         )
-        OutlinedTextField(
+        MiuixTextField(
             value = eraseSectorCount, onValueChange = { eraseSectorCount = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("扇区数量") }
+            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "扇区数量"
         )
         Button(
             enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
@@ -1176,10 +1176,10 @@ private fun CommandPage(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Advanced command console", style = MaterialTheme.typography.titleMedium)
         Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-        OutlinedTextField(
+        MiuixTextField(
             value = commandLine, onValueChange = onCommandChange,
             modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
-            label = { Text("命令和参数") }
+            label = "命令和参数"
         )
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("printgpt", "devices", "gettargetconfig", "logs", "da efuse", "stage2 memread 0x200000 0x100").forEach {

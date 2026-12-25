@@ -544,7 +544,9 @@ private fun MtkApp() {
                         onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
                         enabled = token.isNotBlank() && !state.running && !busy,
                         writeSelected = {
-                            val commands = writeFiles.filterValues { it.isNotBlank() }.toSortedMap()
+                            val partitionNames = state.parts.map { it.name }.toSet()
+                            val commands = writeFiles.filter { (name, file) -> name in partitionNames && file.isNotBlank() }
+                                .toSortedMap()
                                 .map { (part, file) -> "w " + part + " " + quoteArg(file) }
                             beginCommands("写入所选分区", commands)
                         }
@@ -554,7 +556,10 @@ private fun MtkApp() {
                         enabled = token.isNotBlank() && !state.running && !busy,
                         eraseSelected = { beginCommands("擦除所选分区", selectedErase.sorted().map { "e " + it }) },
                         eraseArea = { area ->
-                            val command = if (area == "rpmb") "da rpmb e" else "e " + area
+                            val command = when (area) {
+                                "rpmb" -> "da rpmb e"
+                                else -> "e " + area + " --parttype " + area
+                            }
                             beginCommands("擦除 " + area, listOf(command))
                         }
                     )
@@ -566,7 +571,10 @@ private fun MtkApp() {
                         enabled = token.isNotBlank() && !state.running && !busy,
                         quickRead = { quickRead(it) },
                         quickWrite = { area, file -> quickWrite(area, file) },
-                        eraseArea = { area -> beginCommands("擦除 " + area, listOf(if (area == "rpmb") "da rpmb e" else "e " + area)) },
+                        eraseArea = { area ->
+                            val command = if (area == "rpmb") "da rpmb e" else "e " + area + " --parttype " + area
+                            beginCommands("擦除 " + area, listOf(command))
+                        },
                         lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
                         unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) }
                     )

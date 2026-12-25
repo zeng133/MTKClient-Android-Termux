@@ -79,6 +79,25 @@ class CommandParserTests(unittest.TestCase):
             backend.launch_sequence([f"r boot {target}"], "GUI read")
         self.assertEqual(target.read_bytes(), b"do-not-overwrite")
 
+    def test_publish_hwparam_copies_new_file_to_backup_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_mtk = backend.MTK_DIR
+            old_backup = backend.BACKUP_DIR
+            try:
+                backend.MTK_DIR = root / "mtkclient"
+                backend.BACKUP_DIR = root / "backup"
+                backend.MTK_DIR.mkdir()
+                backend.BACKUP_DIR.mkdir()
+                source = backend.MTK_DIR / "hwparam.json"
+                source.write_text('{"rpmbkey":"abcd"}', encoding="utf-8")
+                result = backend.publish_hwparam()
+                self.assertIsNotNone(result)
+                self.assertEqual(result.read_text(encoding="utf-8"), '{"rpmbkey":"abcd"}')
+            finally:
+                backend.MTK_DIR = old_mtk
+                backend.BACKUP_DIR = old_backup
+
     def test_add_log_extracts_device_connection_info(self) -> None:
         backend.add_log("CPU: MT6580()")
         backend.add_log("HW code: 0x6580")

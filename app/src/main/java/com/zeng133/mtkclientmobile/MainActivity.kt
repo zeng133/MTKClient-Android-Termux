@@ -1481,35 +1481,82 @@ private fun FlashToolsPage(
     var writeLengthValue by remember { mutableStateOf("0x200") }
     var eraseStartSector by remember { mutableStateOf("0x0") }
     var eraseSectorCount by remember { mutableStateOf("1") }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Read flash", style = MiuixTheme.textStyles.title3)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
-            OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Read preloader") }
+    var areaPickerOpen by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("Flash Tools", style = MiuixTheme.textStyles.title3)
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("整区读取", style = MiuixTheme.textStyles.subtitle)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) {
+                        Text("User Flash", style = MiuixTheme.textStyles.body2)
+                    }
+                    OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) {
+                        Text("Preloader", style = MiuixTheme.textStyles.body2)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) {
+                        Text("Boot2", style = MiuixTheme.textStyles.body2)
+                    }
+                    OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) {
+                        Text("RPMB", style = MiuixTheme.textStyles.body2)
+                    }
+                }
+            }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) { Text("Read boot2") }
-            OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) { Text("Read RPMB") }
-        }
-        HorizontalDivider()
-        Text("Write flash", style = MiuixTheme.textStyles.title3)
-        listOf("user" to "User flash image", "boot1" to "Preloader / Boot1 image", "boot2" to "Boot2 image", "rpmb" to "RPMB image").forEach { (area, title) ->
-            MiuixTextField(
-                value = writeFiles["__flash_" + area] ?: "",
-                onValueChange = { updateFile("__flash_" + area, it) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = title
-            )
-            var expanded by remember(area) { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OutlinedButton(enabled = enabled, onClick = { importFile(area) }, modifier = Modifier.weight(1f)) { Text("选择文件") }
-                Box(Modifier.weight(1f)) {
-                    OutlinedButton(enabled = uploadedFiles.isNotEmpty(), onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("已导入文件") }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("整区写入", style = MiuixTheme.textStyles.subtitle)
+                Text(
+                    "写入会修改目标存储区域。每次执行前都会要求完整确认。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error
+                )
+                listOf(
+                    "user" to "User Flash 镜像",
+                    "boot1" to "Preloader / Boot1 镜像",
+                    "boot2" to "Boot2 镜像",
+                    "rpmb" to "RPMB 镜像"
+                ).forEach { (area, title) ->
+                    var expanded by remember(area) { mutableStateOf(false) }
+                    MiuixTextField(
+                        value = writeFiles["__flash_" + area] ?: "",
+                        onValueChange = { updateFile("__flash_" + area, it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = title
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = enabled,
+                            onClick = { importFile(area) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("手机文件", style = MiuixTheme.textStyles.body2) }
+                        OutlinedButton(
+                            enabled = uploadedFiles.isNotEmpty(),
+                            onClick = { expanded = true },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("已导入文件", style = MiuixTheme.textStyles.body2) }
+                    }
                     DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                         uploadedFiles.forEach { remote ->
                             DropdownMenuItem(
-                                text = { Text(remote.name, maxLines = 1) },
+                                text = { Text(remote.name, maxLines = 1, style = MiuixTheme.textStyles.body2) },
                                 onClick = {
                                     updateFile("__flash_" + area, remote.path)
                                     expanded = false
@@ -1517,99 +1564,182 @@ private fun FlashToolsPage(
                             )
                         }
                     }
-                }
-            }
-            MiuixButton(
-                enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
-                onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Write " + area) }
-        }
-        HorizontalDivider()
-        Text("Erase flash areas", style = MiuixTheme.textStyles.title3)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Erase preloader") }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("Erase boot2") }
-            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("Erase RPMB") }
-        }
-        HorizontalDivider()
-        Text("Bootloader", style = MiuixTheme.textStyles.title3)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) { Text("Lock bootloader") }
-            Button(
-                enabled = enabled, onClick = unlock, modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
-            ) { Text("Unlock bootloader") }
-        }
-        HorizontalDivider()
-        Text("Offset Tools", style = MiuixTheme.textStyles.title3)
-        var areaMenu by remember { mutableStateOf(false) }
-        Box {
-            OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                Text("存储区域：$offsetArea")
-            }
-            DropdownMenu(expanded = areaMenu, onDismissRequest = { areaMenu = false }) {
-                listOf("user", "boot1", "boot2").forEach { area ->
-                    DropdownMenuItem(text = { Text(area) }, onClick = { offsetArea = area; areaMenu = false })
+                    MiuixButton(
+                        enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
+                        onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = MiuixButtonDefaults.buttonColorsPrimary()
+                    ) { Text("写入 $area") }
+                    if (area != "rpmb") HorizontalDivider()
                 }
             }
         }
-        Text("Read at offset", style = MiuixTheme.textStyles.subtitle)
-        MiuixTextField(
-            value = readOffsetValue, onValueChange = { readOffsetValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
-        )
-        MiuixTextField(
-            value = readLengthValue, onValueChange = { readLengthValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "读取长度（字节）"
-        )
-        OutlinedButton(
-            enabled = enabled && readOffsetValue.isNotBlank() && readLengthValue.isNotBlank(),
-            onClick = { runReadOffset(readOffsetValue, readLengthValue, offsetArea) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Read offset") }
 
-        HorizontalDivider()
-        Text("Write at offset", style = MiuixTheme.textStyles.subtitle)
-        MiuixTextField(
-            value = writeOffsetValue, onValueChange = { writeOffsetValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
-        )
-        MiuixTextField(
-            value = writeLengthValue, onValueChange = { writeLengthValue = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "写入长度（字节）"
-        )
-        MiuixTextField(
-            value = writeFiles["__flash_offset"] ?: "",
-            onValueChange = { updateFile("__flash_offset", it) },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "输入镜像路径"
-        )
-        OutlinedButton(enabled = enabled, onClick = { importFile("offset") }, modifier = Modifier.fillMaxWidth()) {
-            Text("从手机选择写入镜像")
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("擦除区域", style = MiuixTheme.textStyles.subtitle)
+                Text(
+                    "擦除不可撤销。确认已完成备份。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) {
+                        Text("Preloader", style = MiuixTheme.textStyles.footnote1)
+                    }
+                    OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) {
+                        Text("Boot2", style = MiuixTheme.textStyles.footnote1)
+                    }
+                    OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) {
+                        Text("RPMB", style = MiuixTheme.textStyles.footnote1)
+                    }
+                }
+            }
         }
-        MiuixButton(
-            enabled = enabled && !writeFiles["__flash_offset"].isNullOrBlank() && writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank(),
-            onClick = { runWriteOffset(writeOffsetValue, writeLengthValue, writeFiles["__flash_offset"] ?: "", offsetArea) },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Write offset") }
 
-        HorizontalDivider()
-        Text("Erase at offset", style = MiuixTheme.textStyles.subtitle)
-        MiuixTextField(
-            value = eraseStartSector, onValueChange = { eraseStartSector = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始扇区"
-        )
-        MiuixTextField(
-            value = eraseSectorCount, onValueChange = { eraseSectorCount = it },
-            modifier = Modifier.fillMaxWidth(), singleLine = true, label = "扇区数量"
-        )
-        Button(
-            enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
-            onClick = { runEraseOffset(eraseStartSector, eraseSectorCount, offsetArea) },
-            colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error),
-            modifier = Modifier.fillMaxWidth()
-        ) { Text("Erase sectors") }
-        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Bootloader", style = MiuixTheme.textStyles.subtitle)
+                Text(
+                    "Lock / Unlock 会修改设备启动状态，必须核对设备并输入确认语句。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) {
+                        Text("Lock", style = MiuixTheme.textStyles.body2)
+                    }
+                    MiuixButton(
+                        enabled = enabled,
+                        onClick = unlock,
+                        modifier = Modifier.weight(1f),
+                        colors = MiuixButtonDefaults.buttonColors(
+                            color = MiuixTheme.colorScheme.error,
+                            contentColor = MiuixTheme.colorScheme.onError
+                        )
+                    ) { Text("Unlock") }
+                }
+            }
+        }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Offset Tools", style = MiuixTheme.textStyles.subtitle)
+                OutlinedButton(
+                    onClick = { areaPickerOpen = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("存储区域：$offsetArea", style = MiuixTheme.textStyles.body2)
+                }
+                DropdownMenu(
+                    expanded = areaPickerOpen,
+                    onDismissRequest = { areaPickerOpen = false }
+                ) {
+                    listOf("user", "boot1", "boot2").forEach { area ->
+                        DropdownMenuItem(
+                            text = { Text(area, style = MiuixTheme.textStyles.body2) },
+                            onClick = {
+                                offsetArea = area
+                                areaPickerOpen = false
+                            }
+                        )
+                    }
+                }
+
+                Text("按字节偏移读取", style = MiuixTheme.textStyles.subtitle)
+                MiuixTextField(
+                    value = readOffsetValue,
+                    onValueChange = { readOffsetValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "起始字节偏移"
+                )
+                MiuixTextField(
+                    value = readLengthValue,
+                    onValueChange = { readLengthValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "读取长度（字节）"
+                )
+                MiuixButton(
+                    enabled = enabled && readOffsetValue.isNotBlank() && readLengthValue.isNotBlank(),
+                    onClick = { runReadOffset(readOffsetValue, readLengthValue, offsetArea) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("读取指定范围") }
+
+                HorizontalDivider()
+                Text("按字节偏移写入", style = MiuixTheme.textStyles.subtitle)
+                MiuixTextField(
+                    value = writeOffsetValue,
+                    onValueChange = { writeOffsetValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "起始字节偏移"
+                )
+                MiuixTextField(
+                    value = writeLengthValue,
+                    onValueChange = { writeLengthValue = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "写入长度（字节）"
+                )
+                MiuixTextField(
+                    value = writeFiles["__flash_offset"] ?: "",
+                    onValueChange = { updateFile("__flash_offset", it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "输入镜像路径"
+                )
+                OutlinedButton(
+                    enabled = enabled,
+                    onClick = { importFile("offset") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("从手机选择镜像", style = MiuixTheme.textStyles.body2) }
+                MiuixButton(
+                    enabled = enabled && !writeFiles["__flash_offset"].isNullOrBlank() && writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank(),
+                    onClick = { runWriteOffset(writeOffsetValue, writeLengthValue, writeFiles["__flash_offset"] ?: "", offsetArea) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = MiuixButtonDefaults.buttonColorsPrimary()
+                ) { Text("写入指定范围") }
+
+                HorizontalDivider()
+                Text("按扇区偏移擦除", style = MiuixTheme.textStyles.subtitle)
+                MiuixTextField(
+                    value = eraseStartSector,
+                    onValueChange = { eraseStartSector = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "起始扇区"
+                )
+                MiuixTextField(
+                    value = eraseSectorCount,
+                    onValueChange = { eraseSectorCount = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "扇区数量"
+                )
+                MiuixButton(
+                    enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
+                    onClick = { runEraseOffset(eraseStartSector, eraseSectorCount, offsetArea) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = MiuixButtonDefaults.buttonColors(
+                        color = MiuixTheme.colorScheme.error,
+                        contentColor = MiuixTheme.colorScheme.onError
+                    )
+                ) { Text("擦除指定扇区") }
+                Text(
+                    "偏移地址和长度支持十进制或 0x 十六进制。写入与擦除均需要二次确认。",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.error
+                )
+            }
+        }
     }
 }
 
@@ -1713,6 +1843,67 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
                             Text(formatSize(file.bytes), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         TextButton(enabled = enabled, onClick = { onExport(file.name) }) { Text("导出") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorePage(onOpen: (Page) -> Unit) {
+    data class MoreEntry(val page: Page, val title: String, val summary: String, val symbol: VariableSymbol)
+    val entries = listOf(
+        MoreEntry(Page.TOOLS, "Flash Tools", "整区读取、写入、擦除、Bootloader 与 Offset 工具", MiuixIcons.Symbol.Settings),
+        MoreEntry(Page.KEYS, "Keys", "生成并导出 RPMB、FDE 和硬件参数", MiuixIcons.Symbol.Key),
+        MoreEntry(Page.COMMAND, "高级命令", "原版 mtk.py / stage2.py 命令入口", MiuixIcons.Symbol.More),
+        MoreEntry(Page.LOG, "Debug Log", "实时日志、任务进度和备份文件导出", MiuixIcons.Symbol.Log1)
+    )
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text("更多工具", style = MiuixTheme.textStyles.title3)
+        Text(
+            "高级功能按类别收纳，避免主导航拥挤。",
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(entries, key = { it.page.name }) { entry ->
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpen(entry.page) },
+                    insideMargin = PaddingValues(0.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MiuixIcon(
+                            painter = rememberSymbolPainter(entry.symbol),
+                            contentDescription = entry.title,
+                            modifier = Modifier.size(26.dp),
+                            tint = MiuixTheme.colorScheme.primary
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(entry.title, style = MiuixTheme.textStyles.subtitle)
+                            Text(
+                                entry.summary,
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                        }
+                        MiuixIcon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
                     }
                 }
             }

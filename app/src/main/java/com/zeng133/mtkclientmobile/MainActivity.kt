@@ -257,6 +257,37 @@ private fun MtkApp() {
         } else pendingUploadTarget = ""
     }
 
+    val openMultipleDocuments = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty() && token.isNotBlank()) {
+            scope.launch {
+                try {
+                    busy = true
+                    var mapped = writeFiles
+                    var matched = 0
+                    for (uri in uris) {
+                        val displayName = queryDisplayName(context, uri)
+                        val uploadedPath = withContext(Dispatchers.IO) {
+                            BridgeApi.upload(context, token.trim(), uri, displayName)
+                        }
+                        val stem = displayName.substringBeforeLast('.', displayName).lowercase(Locale.ROOT)
+                        val target = state.parts.firstOrNull { it.name.lowercase(Locale.ROOT) == stem }
+                        if (target != null) {
+                            mapped = mapped + (target.name to uploadedPath)
+                            matched++
+                        }
+                    }
+                    writeFiles = mapped
+                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    message = "已导入 " + uris.size + " 个文件，自动匹配 " + matched + " 个分区镜像。"
+                } catch (e: Exception) {
+                    message = "批量导入失败：" + e.message
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
     val createDocument = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val name = pendingDownloadName
         if (uri != null && name.isNotBlank() && token.isNotBlank()) {
@@ -509,6 +540,7 @@ private fun MtkApp() {
                     Page.WRITE -> WritePage(
                         state, writeFiles, state.uploads,
                         onSelectFile = { part -> importFor("partition:" + part) },
+                        onSelectMany = { openMultipleDocuments.launch(arrayOf("*/*")) },
                         onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
                         enabled = token.isNotBlank() && !state.running && !busy,
                         writeSelected = {
@@ -698,6 +730,7 @@ private fun WritePage(
     writeFiles: Map<String, String>,
     uploadedFiles: List<RemoteFile>,
     onSelectFile: (String) -> Unit,
+    onSelectMany: () -> Unit,
     onPathChange: (String, String) -> Unit,
     enabled: Boolean,
     writeSelected: () -> Unit
@@ -708,6 +741,9 @@ private fun WritePage(
             Button(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
         }
         Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        OutlinedButton(enabled = enabled, onClick = onSelectMany, modifier = Modifier.fillMaxWidth()) {
+            Text("Select from directory · 多选镜像并按分区名匹配")
+        }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.parts, key = { it.name }) { p ->
                 Card(Modifier.fillMaxWidth()) {
@@ -836,14 +872,29 @@ private fun FlashToolsPage(
                 singleLine = true,
                 label = { Text(title) }
             )
+            var expanded by remember(area) { mutableStateOf(false) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(enabled = enabled, onClick = { importFile(area) }, modifier = Modifier.weight(1f)) { Text("选择文件") }
-                Button(
-                    enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
-                    onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Write " + area) }
+                Box(Modifier.weight(1f)) {
+                    OutlinedButton(enabled = uploadedFiles.isNotEmpty(), onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) { Text("已导入文件") }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        uploadedFiles.forEach { remote ->
+                            DropdownMenuItem(
+                                text = { Text(remote.name, maxLines = 1) },
+                                onClick = {
+                                    updateFile("__flash_" + area, remote.path)
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
+            Button(
+                enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
+                onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Write " + area) }
         }
         HorizontalDivider()
         Text("Erase flash areas", style = MaterialTheme.typography.titleMedium)
@@ -870,9 +921,28 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit) {
         Text("Keys", style = MaterialTheme.typography.titleMedium)
         Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
         Button(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
-        Text("密钥结果和保存信息：", style = MaterialTheme.typography.titleSmall)
+        val keyRows = state.logs.mapNotNull { line ->
+            val match = Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})").find(line)
+            if (match != null) match.groupValues[1] to match.groupValues[2] else null
+        }.distinctBy { it.first }
+        Text("密钥结果", style = MaterialTheme.typography.titleSmall)
+        if (keyRows.isEmpty()) {
+            Text("密钥结果和保存信息会显示在日志中。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        } else {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                items(keyRows) { item ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(8.dp)) {
+                            Text(item.first, style = MaterialTheme.typography.labelLarge)
+                            Text(item.second, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        Text("最近日志", style = MaterialTheme.typography.titleSmall)
         LazyColumn(Modifier.weight(1f)) {
-            items(state.logs.takeLast(120)) { line ->
+            items(state.logs.takeLast(100)) { line ->
                 Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
             }
         }

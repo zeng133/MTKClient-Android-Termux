@@ -209,6 +209,7 @@ private fun MtkApp() {
     var preloaderPath by remember { mutableStateOf(prefs.getString("preloader", "") ?: "") }
     var serialPort by remember { mutableStateOf(prefs.getString("serial_port", "") ?: "") }
     var iot by remember { mutableStateOf(prefs.getBoolean("iot", false)) }
+    var darkMode by remember { mutableStateOf(prefs.getBoolean("dark_mode", true)) }
     var showConnectionSettings by remember { mutableStateOf(true) }
     var pendingUploadTarget by remember { mutableStateOf("") }
     var pendingDownloadName by remember { mutableStateOf("") }
@@ -374,7 +375,7 @@ private fun MtkApp() {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme()) {
+    MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -462,8 +463,11 @@ private fun MtkApp() {
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Checkbox(checked = iot, onCheckedChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() })
                                 Text("IoT 模式")
-                                Spacer(Modifier.width(8.dp))
-                                OutlinedTextField(
+                                Spacer(Modifier.width(6.dp))
+                                Switch(checked = darkMode, onCheckedChange = { darkMode = it; prefs.edit().putBoolean("dark_mode", it).apply() })
+                                Text("深色")
+                            }
+                            OutlinedTextField(
                                     value = serialPort,
                                     onValueChange = { serialPort = it; prefs.edit().putString("serial_port", it).apply() },
                                     modifier = Modifier.weight(1f),
@@ -503,7 +507,7 @@ private fun MtkApp() {
                         quickRead = { quickRead(it) }
                     )
                     Page.WRITE -> WritePage(
-                        state, writeFiles,
+                        state, writeFiles, state.uploads,
                         onSelectFile = { part -> importFor("partition:" + part) },
                         onPathChange = { part, value -> writeFiles = writeFiles + (part to value) },
                         enabled = token.isNotBlank() && !state.running && !busy,
@@ -524,11 +528,13 @@ private fun MtkApp() {
                     )
                     Page.TOOLS -> FlashToolsPage(
                         writeFiles = writeFiles,
+                        uploadedFiles = state.uploads,
                         updateFile = { key, value -> writeFiles = writeFiles + (key to value) },
                         importFile = { area -> importFor("flash:" + area) },
                         enabled = token.isNotBlank() && !state.running && !busy,
                         quickRead = { quickRead(it) },
                         quickWrite = { area, file -> quickWrite(area, file) },
+                        eraseArea = { area -> beginCommands("擦除 " + area, listOf(if (area == "rpmb") "da rpmb e" else "e " + area)) },
                         lock = { beginCommands("锁定 Bootloader", listOf("da seccfg lock")) },
                         unlock = { beginCommands("解锁 Bootloader", listOf("da seccfg unlock")) }
                     )
@@ -690,6 +696,7 @@ private fun ReadPage(
 private fun WritePage(
     state: State,
     writeFiles: Map<String, String>,
+    uploadedFiles: List<RemoteFile>,
     onSelectFile: (String) -> Unit,
     onPathChange: (String, String) -> Unit,
     enabled: Boolean,
@@ -716,8 +723,27 @@ private fun WritePage(
                             singleLine = true,
                             label = { Text("镜像路径") }
                         )
-                        OutlinedButton(enabled = enabled, onClick = { onSelectFile(p.name) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("从手机选择镜像")
+                        var expanded by remember(p.name) { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(enabled = enabled, onClick = { onSelectFile(p.name) }, modifier = Modifier.weight(1f)) {
+                                Text("从手机选择镜像")
+                            }
+                            Box(Modifier.weight(1f)) {
+                                OutlinedButton(enabled = uploadedFiles.isNotEmpty(), onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("选择已导入文件")
+                                }
+                                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                    uploadedFiles.forEach { remote ->
+                                        DropdownMenuItem(
+                                            text = { Text(remote.name, maxLines = 1) },
+                                            onClick = {
+                                                onPathChange(p.name, remote.path)
+                                                expanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -782,9 +808,11 @@ private fun FlashToolsPage(
     writeFiles: Map<String, String>,
     updateFile: (String, String) -> Unit,
     importFile: (String) -> Unit,
+    uploadedFiles: List<RemoteFile>,
     enabled: Boolean,
     quickRead: (String) -> Unit,
     quickWrite: (String, String) -> Unit,
+    eraseArea: (String) -> Unit,
     lock: () -> Unit,
     unlock: () -> Unit
 ) {
@@ -816,6 +844,13 @@ private fun FlashToolsPage(
                     modifier = Modifier.weight(1f)
                 ) { Text("Write " + area) }
             }
+        }
+        HorizontalDivider()
+        Text("Erase flash areas", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Erase preloader") }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("Erase boot2") }
+            OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("Erase RPMB") }
         }
         HorizontalDivider()
         Text("Bootloader", style = MaterialTheme.typography.titleMedium)

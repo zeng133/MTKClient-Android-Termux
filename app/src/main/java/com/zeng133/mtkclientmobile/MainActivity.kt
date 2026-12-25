@@ -327,6 +327,7 @@ private fun MtkApp() {
     var state by remember { mutableStateOf(State()) }
     var page by remember { mutableStateOf(Page.DEVICE) }
     var message by remember { mutableStateOf("先启动 Termux 后端。") }
+    var backendOnline by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var selectedRead by remember { mutableStateOf(setOf<String>()) }
     var selectedErase by remember { mutableStateOf(setOf<String>()) }
@@ -523,12 +524,14 @@ private fun MtkApp() {
         while (true) {
             try {
                 state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                backendOnline = true
                 message = when {
                     state.running && state.stopRequested -> "正在停止：" + state.kind
                     state.running -> "任务运行中：" + state.kind
                     else -> "后端在线"
                 }
             } catch (_: Exception) {
+                backendOnline = false
                 message = "后端未连接，请启动 Termux 后端并检查令牌。"
             }
             delay(1500)
@@ -596,6 +599,7 @@ private fun MtkApp() {
                         token = token,
                         onTokenChange = { token = it; prefs.edit().putString("token", it).apply() },
                         message = message,
+                        backendOnline = backendOnline,
                         onStartBackend = {
                             try {
                                 TermuxCommand.start(context)
@@ -608,8 +612,10 @@ private fun MtkApp() {
                             scope.launch {
                                 try {
                                     state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                    backendOnline = true
                                     message = "后端在线"
                                 } catch (e: Exception) {
+                                    backendOnline = false
                                     message = "连接失败：" + e.message
                                 }
                             }
@@ -899,6 +905,7 @@ private fun DeviceDashboard(
     token: String,
     onTokenChange: (String) -> Unit,
     message: String,
+    backendOnline: Boolean,
     onStartBackend: () -> Unit,
     onTestConnection: () -> Unit,
     onConnectDevice: () -> Unit,
@@ -912,6 +919,13 @@ private fun DeviceDashboard(
     onSerialPortChange: (String) -> Unit,
     enabled: Boolean
 ) {
+    val deviceDetected = state.device.chip.isNotBlank() || state.device.hwcode.isNotBlank()
+    val connectionSummary = when {
+        !backendOnline -> "Termux 后端离线"
+        state.running -> "任务执行中"
+        deviceDetected -> "MTK 设备已识别"
+        else -> "等待设备进入 BROM / Preloader"
+    }
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -921,46 +935,61 @@ private fun DeviceDashboard(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             MiuixCard(Modifier.weight(1f), insideMargin = PaddingValues(12.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("MTK 设备", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    Text(state.device.chip.ifBlank { "N/A" }, style = MiuixTheme.textStyles.title3, maxLines = 1)
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("Termux 后端", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     Text(
-                        if (state.device.hwcode.isBlank()) "等待识别" else "HW " + state.device.hwcode,
+                        if (backendOnline) "在线" else "离线",
+                        style = MiuixTheme.textStyles.title3,
+                        color = if (backendOnline) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
+                    )
+                    Text("127.0.0.1:18765", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+            }
+            MiuixCard(Modifier.weight(1f), insideMargin = PaddingValues(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text("MTK 设备", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(
+                        if (deviceDetected) state.device.chip.ifBlank { "已识别" } else "未识别",
+                        style = MiuixTheme.textStyles.title3,
+                        maxLines = 1
+                    )
+                    Text(
+                        if (state.device.hwcode.isBlank()) "等待 HW Code" else "HW " + state.device.hwcode,
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                 }
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("连接模式", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text(state.device.mode.ifBlank { "N/A" }, style = MiuixTheme.textStyles.subtitle)
-                    }
+        }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("设备信息", style = MiuixTheme.textStyles.subtitle)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("连接模式", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.device.mode.ifBlank { "—" }, style = MiuixTheme.textStyles.body2)
                 }
-                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("设备状态", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                        Text(state.device.stage.ifBlank { "等待连接" }, style = MiuixTheme.textStyles.subtitle, maxLines = 1)
-                    }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("安全状态", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.device.security.ifBlank { "—" }, style = MiuixTheme.textStyles.body2)
                 }
+                HorizontalDivider()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("当前阶段", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.device.stage.ifBlank { "等待连接" }, style = MiuixTheme.textStyles.body2, maxLines = 1)
+                }
+                Text(
+                    connectionSummary,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = if (backendOnline) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
+                )
             }
         }
 
         MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("连接 / 添加设备", style = MiuixTheme.textStyles.subtitle)
-                    Text(
-                        if (message.contains("在线")) "在线" else if (state.running) "执行中" else "未连接",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = if (message.contains("在线")) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                }
+                Text("连接 / 添加设备", style = MiuixTheme.textStyles.subtitle)
                 MiuixTextField(
                     value = token,
                     onValueChange = onTokenChange,
@@ -985,7 +1014,7 @@ private fun DeviceDashboard(
                 }
                 MiuixButton(
                     onClick = onConnectDevice,
-                    enabled = enabled,
+                    enabled = enabled && backendOnline,
                     modifier = Modifier.fillMaxWidth(),
                     colors = MiuixButtonDefaults.buttonColorsPrimary()
                 ) { Text("连接设备 / 读取 GPT") }
@@ -1000,10 +1029,10 @@ private fun DeviceDashboard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MiuixSecondaryButton(onClick = onImportPreloader, modifier = Modifier.weight(1f)) {
+                        MiuixSecondaryButton(onClick = onImportPreloader, enabled = backendOnline && !state.running, modifier = Modifier.weight(1f)) {
                             Text("选择 Preloader", style = MiuixTheme.textStyles.body2)
                         }
-                        MiuixSecondaryButton(onClick = onImportLoader, modifier = Modifier.weight(1f)) {
+                        MiuixSecondaryButton(onClick = onImportLoader, enabled = backendOnline && !state.running, modifier = Modifier.weight(1f)) {
                             Text("选择 DA Loader", style = MiuixTheme.textStyles.body2)
                         }
                     }
@@ -1032,12 +1061,15 @@ private fun DeviceDashboard(
                         progress = { state.progress / 100f },
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (state.currentProgress > 0) {
+                    if (state.currentProgress > 0 || state.progressText.isNotBlank()) {
                         Text("当前操作 " + state.currentProgress + "%", style = MiuixTheme.textStyles.footnote1)
                         MiuixLinearProgressIndicator(
                             progress = { state.currentProgress / 100f },
                             modifier = Modifier.fillMaxWidth()
                         )
+                    }
+                    if (state.progressText.isNotBlank()) {
+                        Text(state.progressText, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 2)
                     }
                 }
             }
@@ -1072,9 +1104,20 @@ private fun ReadPage(
     readGpt: () -> Unit,
     quickRead: (String) -> Unit
 ) {
+    var query by remember { mutableStateOf("") }
+    val visibleParts = remember(state.parts, query) {
+        val normalized = query.trim()
+        if (normalized.isEmpty()) state.parts else state.parts.filter { part ->
+            part.name.contains(normalized, ignoreCase = true) ||
+                part.offset.contains(normalized, ignoreCase = true) ||
+                part.length.contains(normalized, ignoreCase = true)
+        }
+    }
+    val visibleAllSelected = visibleParts.isNotEmpty() && visibleParts.all { it.name in selected }
+
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1086,137 +1129,140 @@ private fun ReadPage(
                 Text("刷新 GPT", style = MiuixTheme.textStyles.body2)
             }
         }
-        MiuixCard(
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin = PaddingValues(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+
+        MiuixCard(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
-                        checked = state.parts.isNotEmpty() && selected.size == state.parts.size,
+                        checked = visibleAllSelected,
                         onCheckedChange = {
-                            onSelection(if (it) state.parts.map { p -> p.name }.toSet() else emptySet())
+                            val visibleNames = visibleParts.map { part -> part.name }.toSet()
+                            onSelection(if (it) selected + visibleNames else selected - visibleNames)
                         }
                     )
-                    Text("全选分区", style = MiuixTheme.textStyles.body2)
+                    Text(
+                        if (query.isBlank()) "全选分区" else "选择当前搜索结果",
+                        modifier = Modifier.weight(1f),
+                        style = MiuixTheme.textStyles.body2
+                    )
+                    Text(
+                        selected.size.toString() + " / " + state.parts.size,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
                 }
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                MiuixTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "搜索分区名称或偏移"
+                )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = dumpGpt, onCheckedChange = onDumpGpt)
                     Text("同时备份 GPT", style = MiuixTheme.textStyles.body2)
+                    Spacer(Modifier.weight(1f))
+                    MiuixTextButton(
+                        text = "清空选择",
+                        enabled = selected.isNotEmpty(),
+                        onClick = { onSelection(emptySet()) }
+                    )
                 }
             }
         }
+
         MiuixButton(
             enabled = enabled && selected.isNotEmpty(),
             onClick = readSelected,
             modifier = Modifier.fillMaxWidth(),
             colors = MiuixButtonDefaults.buttonColorsPrimary()
         ) {
-            Text("读取已选分区（${selected.size}）")
+            Text("读取已选分区（" + selected.size + "）")
         }
-        Text(
-            "GPT 分区：${state.parts.size} 项 · 已选 ${selected.size} 项",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
-        if (state.parts.isEmpty()) {
-            MiuixCard(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(16.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("尚未读取 GPT", style = MiuixTheme.textStyles.subtitle)
-                    Text(
-                        "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
+
+        when {
+            state.parts.isEmpty() -> {
+                MiuixCard(modifier = Modifier.weight(1f).fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("尚未读取 GPT", style = MiuixTheme.textStyles.subtitle)
+                        Text(
+                            "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。",
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                        )
+                    }
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                items(state.parts, key = { it.name }) { part ->
-                    MiuixSurface(
-                        onClick = {
-                            onSelection(if (part.name in selected) selected - part.name else selected + part.name)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color.Transparent,
-                        contentColor = MiuixTheme.colorScheme.onBackground,
-                        shadowElevation = 0.dp
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp, horizontal = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            visibleParts.isEmpty() -> {
+                MiuixCard(modifier = Modifier.weight(1f).fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+                    Text("没有匹配的分区。可尝试输入其他名称或偏移。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                }
+            }
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(visibleParts, key = { it.name }) { part ->
+                        MiuixSurface(
+                            onClick = {
+                                onSelection(if (part.name in selected) selected - part.name else selected + part.name)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color.Transparent,
+                            contentColor = MiuixTheme.colorScheme.onBackground,
+                            shadowElevation = 0.dp
                         ) {
-                            Checkbox(
-                                checked = part.name in selected,
-                                onCheckedChange = {
-                                    onSelection(if (it) selected + part.name else selected - part.name)
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp, horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(
+                                    checked = part.name in selected,
+                                    onCheckedChange = {
+                                        onSelection(if (it) selected + part.name else selected - part.name)
+                                    }
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(part.name, style = MiuixTheme.textStyles.body2)
+                                    Text(
+                                        part.offset + " · " + part.length,
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                        maxLines = 1
+                                    )
                                 }
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(part.name, style = MiuixTheme.textStyles.body2)
                                 Text(
-                                    part.offset + " · " + part.length,
+                                    formatSize(part.bytes),
                                     style = MiuixTheme.textStyles.footnote2,
-                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                    maxLines = 1
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
-                            Text(
-                                formatSize(part.bytes),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
                         }
+                        HorizontalDivider()
                     }
-                    HorizontalDivider()
                 }
             }
         }
-        Text("整区读取", style = MiuixTheme.textStyles.subtitle)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MiuixSecondaryButton(
-                enabled = enabled,
-                onClick = { quickRead("user") },
-                modifier = Modifier.weight(1f)
-            ) { Text("User Flash", style = MiuixTheme.textStyles.body2) }
-            MiuixSecondaryButton(
-                enabled = enabled,
-                onClick = { quickRead("boot1") },
-                modifier = Modifier.weight(1f)
-            ) { Text("Preloader", style = MiuixTheme.textStyles.body2) }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            MiuixSecondaryButton(
-                enabled = enabled,
-                onClick = { quickRead("boot2") },
-                modifier = Modifier.weight(1f)
-            ) { Text("Boot2", style = MiuixTheme.textStyles.body2) }
-            MiuixSecondaryButton(
-                enabled = enabled,
-                onClick = { quickRead("rpmb") },
-                modifier = Modifier.weight(1f)
-            ) { Text("RPMB", style = MiuixTheme.textStyles.body2) }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("整区读取", style = MiuixTheme.textStyles.subtitle)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) {
+                        Text("User", style = MiuixTheme.textStyles.body2)
+                    }
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) {
+                        Text("Boot1", style = MiuixTheme.textStyles.body2)
+                    }
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("boot2") }, modifier = Modifier.weight(1f)) {
+                        Text("Boot2", style = MiuixTheme.textStyles.body2)
+                    }
+                    MiuixSecondaryButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) {
+                        Text("RPMB", style = MiuixTheme.textStyles.body2)
+                    }
+                }
+            }
         }
     }
 }
@@ -1232,16 +1278,35 @@ private fun WritePage(
     enabled: Boolean,
     writeSelected: () -> Unit
 ) {
+    val configuredCount = state.parts.count { !writeFiles[it.name].isNullOrBlank() }
+    val mappedUploadCount = state.parts.count { part ->
+        val path = writeFiles[part.name]
+        !path.isNullOrBlank() && uploadedFiles.any { it.path == path }
+    }
+    val unmatchedUploadCount = uploadedFiles.count { file ->
+        state.parts.none { part -> writeFiles[part.name] == file.path }
+    }
     Column(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("分区写入", style = MiuixTheme.textStyles.title3)
-        Text(
-            "先导入 .bin / .img 镜像，再为目标分区指定文件。写入前请核对设备和分区。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("镜像配置", style = MiuixTheme.textStyles.subtitle)
+                Text(
+                    "已配置 " + configuredCount + " / " + state.parts.size + " 个分区 · 已匹配导入文件 " + mappedUploadCount + " 个",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+                if (unmatchedUploadCount > 0) {
+                    Text(
+                        unmatchedUploadCount.toString() + " 个已导入文件尚未映射到分区。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.error
+                    )
+                }
+            }
+        }
         MiuixSecondaryButton(
             enabled = enabled,
             onClick = onSelectMany,
@@ -1250,13 +1315,14 @@ private fun WritePage(
             Text("批量选择镜像 · 按文件名自动匹配分区", style = MiuixTheme.textStyles.body2)
         }
         MiuixButton(
-            enabled = enabled && state.parts.any { !writeFiles[it.name].isNullOrBlank() },
+            enabled = enabled && configuredCount > 0,
             onClick = writeSelected,
             modifier = Modifier.fillMaxWidth(),
             colors = MiuixButtonDefaults.buttonColorsPrimary()
-        ) { Text("写入已配置分区") }
+        ) { Text("写入已配置分区（" + configuredCount + "）") }
+
         if (state.parts.isEmpty()) {
-            MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+            MiuixCard(Modifier.weight(1f).fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
                 Text(
                     "请先在「读取」页面刷新 GPT，获取分区列表后再选择镜像。",
                     style = MiuixTheme.textStyles.footnote1,
@@ -1269,11 +1335,13 @@ private fun WritePage(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(state.parts, key = { it.name }) { part ->
+                    val selectedPath = writeFiles[part.name].orEmpty()
+                    val selectedUpload = uploadedFiles.indexOfFirst { it.path == selectedPath }
                     MiuixCard(
                         modifier = Modifier.fillMaxWidth(),
                         insideMargin = PaddingValues(12.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1286,8 +1354,21 @@ private fun WritePage(
                                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                                 )
                             }
+                            Text(
+                                when {
+                                    selectedPath.isBlank() -> "尚未配置镜像"
+                                    selectedUpload >= 0 -> "已匹配导入文件：" + uploadedFiles[selectedUpload].name
+                                    else -> "已填写自定义路径，请确认文件存在"
+                                },
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = when {
+                                    selectedPath.isBlank() -> MiuixTheme.colorScheme.error
+                                    selectedUpload >= 0 -> MiuixTheme.colorScheme.primary
+                                    else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                }
+                            )
                             MiuixTextField(
-                                value = writeFiles[part.name] ?: "",
+                                value = selectedPath,
                                 onValueChange = { onPathChange(part.name, it) },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true,
@@ -1298,7 +1379,6 @@ private fun WritePage(
                                 onClick = { onSelectFile(part.name) },
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("从手机选择镜像", style = MiuixTheme.textStyles.body2) }
-                            val selectedUpload = uploadedFiles.indexOfFirst { it.path == writeFiles[part.name] }
                             OverlayDropdownPreference(
                                 title = "从已导入文件选择",
                                 summary = if (selectedUpload >= 0) uploadedFiles[selectedUpload].name else "选择 Termux 中已导入的镜像",

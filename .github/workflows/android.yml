@@ -5,6 +5,7 @@ on:
     branches:
       - gui-prototype
       - main
+      - 'feature/**'
   workflow_dispatch:
 
 permissions:
@@ -36,6 +37,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'
+
+      - name: Validate Termux backend syntax
+        run: python3 -m py_compile termux_backend/backend.py
+
+      - name: Test Termux backend command parser
+        run: python3 -m unittest discover -s termux_backend -p 'test_*.py' -v
 
       - name: Build debug APK
         run: gradle --no-daemon --stacktrace :app:assembleDebug

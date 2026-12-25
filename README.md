@@ -75,6 +75,74 @@ APK 输出位置：
 
 `app/build/outputs/apk/debug/app-debug.apk`
 
+## 原版 MTKClient 命令控制台
+
+Android App 的「原版命令」页面提供通用命令输入框，执行当前 Termux 中 `~/mtkclient/mtk.py` 支持的命令。输入时不需要写 `python mtk.py` 前缀。例如：
+
+```bash
+printgpt
+r boot ~/mtk-backup/boot.bin
+rf ~/mtk-backup/flash.bin
+rs 0x1000 0x200 ~/mtk-backup/sectors.bin
+ro 0x128000 0x200000 ~/mtk-backup/range.bin
+w boot ~/mtk-backup/boot.bin
+e cache
+da seccfg unlock
+reset
+```
+
+控制台覆盖原版 CLI 命令组：
+
+- 分区 / 闪存：`printgpt`、`gpt`、`r`、`rl`、`rf`、`rs`、`ro`、`w`、`wf`、`wl`、`wo`、`e`、`es`、`ess`、`footer`。
+- 设备 / 模式：`reset`、`meta`、`meta2`、`gettargetconfig`、`logs`、`devices`。
+- BootROM / Preloader：`dumpbrom`、`dumpsram`、`dumppreloader`、`payload`、`crash`、`brute`、`peek`、`stage`、`plstage`。
+- DA 子命令：`da peek`、`da efuse`、`da generatekeys`、`da keyserver`、`da meta`、`da vbmeta`、`da nvitem`、`da patchmodem`、`da imei`、`da rpmb`、`da memdump`、`da memdram`、`da dumpbrom`、`da poke`、`da seccfg`。
+- 其他：`fs`、`script`、`multi`。
+
+命令的具体参数以设备当前安装版本的 `python mtk.py -h` 和 `python mtk.py <命令> -h` 为准。某些命令取决于 SoC、BROM / Preloader / DA 模式、DA 类型或目标设备实现；命令出现在列表中不代表每台设备都支持。
+
+### Stage2 工具
+
+原版仓库另有独立的 `stage2.py`，命令页使用 `stage2` 前缀调用，例如：
+
+```bash
+stage2 rpmb
+stage2 preloader --filename ~/mtk-backup/preloader.bin
+stage2 data --start 0 --length 0x100000 --filename ~/mtk-backup/userdata-head.bin
+stage2 boot2 --filename ~/mtk-backup/boot2.bin
+stage2 memread 0x200000 0x100 --filename ~/mtk-backup/memory.bin
+stage2 memwrite 0x200000 11223344
+stage2 keys --mode dxcc
+stage2 seccfg unlock
+stage2 reboot
+```
+
+Stage2 需要设备已处于其支持的 BROM/Stage2 通信状态，不等同于普通 Preloader → DA 连接。Stage2 命令是否适用于当前芯片取决于硬件实现和连接阶段。
+
+### 高风险命令确认
+
+写入、擦除、设备模式切换、Payload、脚本/多命令，以及 DA 内存写入、SECCFG、RPMB 写入/擦除等操作，需要在 App 输入完整确认语句：
+
+`我确认本操作可能修改设备`
+
+后端会再次校验确认语句。App 不会把输入内容作为 shell 脚本执行，而是解析参数后调用白名单中的 MTKClient 命令。执行中的命令仍可使用「停止」按钮终止。
+
+> 写入、擦除和解锁操作可能导致数据丢失或设备无法启动。操作前请先备份对应分区，并确认目标分区、镜像和设备型号。
+
+### 更新已安装的 Termux 后端
+
+在功能分支测试期间，先更新仓库并复制新版后端。执行前先停止旧后端：
+
+```bash
+bash ~/mtkclient-gui/stop_backend.sh
+cd ~/MTKClient-Android-Termux
+git fetch
+git checkout feature/full-mtkclient-console
+git pull
+cp termux_backend/backend.py ~/mtkclient-gui/backend.py
+bash ~/mtkclient-gui/start_backend.sh
+```
+
 ## Termux 外部命令权限
 
 App 的“启动后端”按钮使用 Termux 的 `RUN_COMMAND` Intent：
@@ -102,6 +170,16 @@ Termux 文档：https://github.com/termux/termux-app/wiki/RUN_COMMAND-Intent
 
 - `POST /api/connect`：运行 `printgpt`
 - `POST /api/backup`：运行 `r <partition> <output>`
+- `POST /api/stop`：停止当前 MTKClient 任务（GPT 读取或分区备份）
 - `GET /api/state`：查询状态、分区和日志
+
+## 停止当前任务
+
+App 在 GPT 读取或分区备份运行期间会启用红色「停止」按钮。点击后，后端通过 Root 向本次 MTKClient 独立进程组发送终止信号；若进程未及时退出，会在短暂等待后强制终止。
+
+- 停止只针对当前 MTKClient 任务，不会退出 Termux 或停止后端服务。
+- 被停止的备份会删除本次未完成的输出文件，避免将不完整镜像误认为有效备份。
+- 日志和任务状态会标记为「用户已停止」。
+- 请勿在设备正在执行其他关键操作时反复点击；停止信号发出后等待状态更新。
 
 不包含写入、擦除、解锁、格式化或刷写 API。后端绑定回环地址并要求随机令牌。仍应仅在可信设备上安装和使用。

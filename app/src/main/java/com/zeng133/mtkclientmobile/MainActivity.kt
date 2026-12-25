@@ -294,7 +294,7 @@ private fun HorizontalDivider(
     MiuixHorizontalDivider(modifier = modifier, thickness = thickness, color = color)
 }
 
-/** Miuix outlined action surface: keeps the library's interaction feedback and theme colors. */
+/** Secondary action button using the official Miuix Button component. */
 @Composable
 private fun OutlinedButton(
     onClick: () -> Unit,
@@ -302,24 +302,13 @@ private fun OutlinedButton(
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
-    val borderColor = if (enabled) MiuixTheme.colorScheme.outline else MiuixTheme.colorScheme.disabledOnSurface
-    MiuixSurface(
+    MiuixButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        shape = RoundedCornerShape(14.dp),
-        color = MiuixTheme.colorScheme.surface,
-        contentColor = if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.disabledOnSurface,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.defaultMinSize(minHeight = 44.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content
-        )
-    }
+        colors = MiuixButtonDefaults.buttonColors(),
+        content = content
+    )
 }
 
 /** File pickers use Miuix overlay dialogs rather than Material dropdown menus. */
@@ -598,12 +587,6 @@ private fun MtkApp() {
             topBar = {
                 MiuixSmallTopAppBar(
                     title = page.title,
-                    subtitle = when {
-                        state.running && state.stopRequested -> "正在停止 · ${state.kind}"
-                        state.running -> "正在执行 · ${state.kind}"
-                        message.contains("在线") -> "Termux 后端已连接"
-                        else -> "Termux 后端未连接"
-                    },
                     actions = {
                         if (state.running) {
                             MiuixButton(
@@ -978,7 +961,6 @@ private fun DeviceDashboard(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("设备", style = MiuixTheme.textStyles.title2)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp)

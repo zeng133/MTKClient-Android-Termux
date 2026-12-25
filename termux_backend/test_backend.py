@@ -72,6 +72,21 @@ class CommandParserTests(unittest.TestCase):
         argv = backend.normalize_argv("stage2 memread 0x200000 0x100")
         self.assertFalse(backend.command_requires_confirmation(argv))
 
+    def test_gui_sequence_rejects_existing_output_file(self) -> None:
+        target = Path(_test_home.name) / "existing_gui_read.bin"
+        target.write_bytes(b"do-not-overwrite")
+        with self.assertRaises(RuntimeError):
+            backend.launch_sequence([f"r boot {target}"], "GUI read")
+        self.assertEqual(target.read_bytes(), b"do-not-overwrite")
+
+    def test_gui_sequence_requires_confirmation_for_erase(self) -> None:
+        with self.assertRaises(ValueError):
+            backend.launch_sequence(["e cache"], "GUI erase")
+
+    def test_da_rpmb_read_output_is_tracked_for_stop_cleanup(self) -> None:
+        argv = backend.normalize_argv("da rpmb r /tmp/mtk-rpmb-test.bin")
+        self.assertEqual(backend.infer_output_path(argv), Path("/tmp/mtk-rpmb-test.bin"))
+
     def test_multi_command_requires_confirmation(self) -> None:
         argv = backend.normalize_argv('multi "printgpt;reset"')
         self.assertTrue(backend.command_requires_confirmation(argv))

@@ -830,7 +830,19 @@ private fun MtkApp() {
                                 createDocument.launch(name)
                             }
                         )
-                        Page.MORE -> MorePage(onOpen = { page = it })
+                        Page.MORE -> MorePage(
+                            onOpen = { page = it },
+                            darkMode = darkMode,
+                            onDarkModeChange = {
+                                darkMode = it
+                                prefs.edit().putBoolean("dark_mode", it).apply()
+                            },
+                            iot = iot,
+                            onIotChange = {
+                                iot = it
+                                prefs.edit().putBoolean("iot", it).apply()
+                            }
+                        )
                     }
                 }
 
@@ -934,6 +946,182 @@ private fun MtkApp() {
                                 contentColor = MiuixTheme.colorScheme.onError
                             )
                         ) { Text("确认执行") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceDashboard(
+    state: State,
+    token: String,
+    onTokenChange: (String) -> Unit,
+    message: String,
+    onStartBackend: () -> Unit,
+    onTestConnection: () -> Unit,
+    onConnectDevice: () -> Unit,
+    showConnectionSettings: Boolean,
+    onToggleConnectionSettings: () -> Unit,
+    onImportPreloader: () -> Unit,
+    onImportLoader: () -> Unit,
+    preloaderPath: String,
+    loaderPath: String,
+    iot: Boolean,
+    onIotChange: (Boolean) -> Unit,
+    serialPort: String,
+    onSerialPortChange: (String) -> Unit,
+    enabled: Boolean
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("设备", style = MiuixTheme.textStyles.title2)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            MiuixCard(Modifier.weight(1f), insideMargin = PaddingValues(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("MTK 设备", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                    Text(state.device.chip.ifBlank { "N/A" }, style = MiuixTheme.textStyles.title3, maxLines = 1)
+                    Text(
+                        if (state.device.hwcode.isBlank()) "等待识别" else "HW " + state.device.hwcode,
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("连接模式", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(state.device.mode.ifBlank { "N/A" }, style = MiuixTheme.textStyles.subtitle)
+                    }
+                }
+                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("设备状态", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                        Text(state.device.stage.ifBlank { "等待连接" }, style = MiuixTheme.textStyles.subtitle, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("连接 / 添加设备", style = MiuixTheme.textStyles.subtitle)
+                    Text(
+                        if (message.contains("在线")) "在线" else if (state.running) "执行中" else "未连接",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = if (message.contains("在线")) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                }
+                MiuixTextField(
+                    value = token,
+                    onValueChange = onTokenChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = "Termux 访问令牌"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    MiuixButton(
+                        onClick = onStartBackend,
+                        modifier = Modifier.weight(1f),
+                        colors = MiuixButtonDefaults.buttonColorsPrimary()
+                    ) { Text("启动后端", style = MiuixTheme.textStyles.body2) }
+                    OutlinedButton(
+                        onClick = onTestConnection,
+                        enabled = token.isNotBlank(),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("测试连接", style = MiuixTheme.textStyles.body2) }
+                }
+                MiuixButton(
+                    onClick = onConnectDevice,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = MiuixButtonDefaults.buttonColorsPrimary()
+                ) { Text("连接设备 / 读取 GPT") }
+                MiuixTextButton(
+                    text = if (showConnectionSettings) "收起连接参数" else "显示连接参数",
+                    onClick = onToggleConnectionSettings,
+                    modifier = Modifier.align(Alignment.Start)
+                )
+                if (showConnectionSettings) {
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(onClick = onImportPreloader, modifier = Modifier.weight(1f)) {
+                            Text("选择 Preloader", style = MiuixTheme.textStyles.body2)
+                        }
+                        OutlinedButton(onClick = onImportLoader, modifier = Modifier.weight(1f)) {
+                            Text("选择 DA Loader", style = MiuixTheme.textStyles.body2)
+                        }
+                    }
+                    if (preloaderPath.isNotBlank()) {
+                        Text("Preloader：" + preloaderPath, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                    }
+                    if (loaderPath.isNotBlank()) {
+                        Text("DA Loader：" + loaderPath, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
+                    }
+                    SwitchPreference(
+                        title = "IoT 模式",
+                        summary = "连接设备时附加 IoT 参数",
+                        checked = iot,
+                        onCheckedChange = onIotChange
+                    )
+                    MiuixTextField(
+                        value = serialPort,
+                        onValueChange = onSerialPortChange,
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = "Serial Port（可选）"
+                    )
+                }
+            }
+        }
+
+        if (state.running) {
+            MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · " + state.progress + "%", style = MiuixTheme.textStyles.subtitle)
+                    MiuixLinearProgressIndicator(
+                        progress = { state.progress / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (state.currentProgress > 0) {
+                        Text("当前操作 " + state.currentProgress + "%", style = MiuixTheme.textStyles.footnote1)
+                        MiuixLinearProgressIndicator(
+                            progress = { state.currentProgress / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+        }
+
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("运行日志", style = MiuixTheme.textStyles.subtitle)
+                Text(message, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                Text("备份目录：" + state.backupDir, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                if (state.logs.isEmpty()) {
+                    Text("暂无日志", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+                } else {
+                    state.logs.takeLast(3).forEach { line ->
+                        Text(line, style = MiuixTheme.textStyles.footnote2, maxLines = 2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                     }
                 }
             }
@@ -1720,66 +1908,79 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
 }
 
 @Composable
-private fun MorePage(onOpen: (Page) -> Unit) {
-    data class MoreEntry(val page: Page, val title: String, val summary: String, val symbol: VariableSymbol)
-    val entries = listOf(
-        MoreEntry(Page.TOOLS, "Flash Tools", "整区读取、写入、擦除、Bootloader 与 Offset 工具", MiuixIcons.Symbol.Settings),
-        MoreEntry(Page.KEYS, "Keys", "生成并导出 RPMB、FDE 和硬件参数", MiuixIcons.Symbol.Key),
-        MoreEntry(Page.COMMAND, "高级命令", "原版 mtk.py / stage2.py 命令入口", MiuixIcons.Symbol.More),
-        MoreEntry(Page.LOG, "Debug Log", "实时日志、任务进度和备份文件导出", MiuixIcons.Symbol.Log1)
-    )
+private fun MorePage(
+    onOpen: (Page) -> Unit,
+    darkMode: Boolean,
+    onDarkModeChange: (Boolean) -> Unit,
+    iot: Boolean,
+    onIotChange: (Boolean) -> Unit
+) {
     Column(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("更多工具", style = MiuixTheme.textStyles.title3)
-        Text(
-            "高级功能按类别收纳，避免主导航拥挤。",
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(entries, key = { it.page.name }) { entry ->
-                MiuixCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onOpen(entry.page) },
-                    insideMargin = PaddingValues(0.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MiuixIcon(
-                            painter = rememberSymbolPainter(entry.symbol),
-                            contentDescription = entry.title,
-                            modifier = Modifier.size(26.dp),
-                            tint = MiuixTheme.colorScheme.primary
-                        )
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(entry.title, style = MiuixTheme.textStyles.subtitle)
-                            Text(
-                                entry.summary,
-                                style = MiuixTheme.textStyles.footnote1,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                        }
-                        MiuixIcon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.More),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                }
+        Text("设置", style = MiuixTheme.textStyles.title2)
+        Text("外观与连接", style = MiuixTheme.textStyles.subtitle)
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+            Column {
+                SwitchPreference(
+                    title = "深色模式",
+                    summary = "切换应用明暗主题",
+                    checked = darkMode,
+                    onCheckedChange = onDarkModeChange
+                )
+                HorizontalDivider()
+                SwitchPreference(
+                    title = "IoT 模式",
+                    summary = "后续 MTKClient 连接使用 IoT 参数",
+                    checked = iot,
+                    onCheckedChange = onIotChange
+                )
             }
+        }
+        Text("功能", style = MiuixTheme.textStyles.subtitle)
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+            Column {
+                ArrowPreference(
+                    title = "擦除分区",
+                    summary = "选择 GPT 分区或特殊存储区域",
+                    onClick = { onOpen(Page.ERASE) }
+                )
+                HorizontalDivider()
+                ArrowPreference(
+                    title = "Flash Tools",
+                    summary = "整区读写、擦除、Bootloader 和偏移工具",
+                    onClick = { onOpen(Page.TOOLS) }
+                )
+                HorizontalDivider()
+                ArrowPreference(
+                    title = "Keys",
+                    summary = "生成 RPMB、FDE 硬件密钥并导出参数",
+                    onClick = { onOpen(Page.KEYS) }
+                )
+                HorizontalDivider()
+                ArrowPreference(
+                    title = "高级命令",
+                    summary = "原版 mtk.py / stage2.py 命令入口",
+                    onClick = { onOpen(Page.COMMAND) }
+                )
+                HorizontalDivider()
+                ArrowPreference(
+                    title = "Debug Log",
+                    summary = "实时日志、任务进度和备份文件导出",
+                    onClick = { onOpen(Page.LOG) }
+                )
+            }
+        }
+        MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+            Text(
+                "高风险写入、擦除和 Bootloader 操作仍要求输入完整确认语句。",
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+            )
         }
     }
 }
-
 private fun queryDisplayName(context: Context, uri: Uri): String {
     val cursor = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
     return cursor?.use {

@@ -524,8 +524,8 @@ private fun MtkApp() {
                 MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("设备连接", style = MaterialTheme.typography.titleSmall)
-                            Text(message, style = MaterialTheme.typography.bodySmall, color = if (message.contains("在线")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                            Text("设备连接", style = MiuixTheme.textStyles.subtitle)
+                            Text(message, style = MiuixTheme.textStyles.footnote1, color = if (message.contains("在线")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
                         }
                         val deviceSummary = listOfNotNull(
                             state.device.chip.takeIf { it.isNotBlank() }?.let { "芯片 $it" },
@@ -536,7 +536,7 @@ private fun MtkApp() {
                         )
                         Text(
                             if (deviceSummary.isEmpty()) "设备信息：等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MiuixTheme.textStyles.footnote1,
                             color = MaterialTheme.colorScheme.secondary
                         )
                         MiuixTextField(
@@ -588,8 +588,8 @@ private fun MtkApp() {
                                 OutlinedButton(onClick = { importFor("preloader") }, modifier = Modifier.weight(1f)) { Text("选择 Preloader") }
                                 OutlinedButton(onClick = { importFor("loader") }, modifier = Modifier.weight(1f)) { Text("选择 DA Loader") }
                             }
-                            if (preloaderPath.isNotBlank()) Text("Preloader：" + preloaderPath, style = MaterialTheme.typography.bodySmall)
-                            if (loaderPath.isNotBlank()) Text("DA Loader：" + loaderPath, style = MaterialTheme.typography.bodySmall)
+                            if (preloaderPath.isNotBlank()) Text("Preloader：" + preloaderPath, style = MiuixTheme.textStyles.footnote1)
+                            if (loaderPath.isNotBlank()) Text("DA Loader：" + loaderPath, style = MiuixTheme.textStyles.footnote1)
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Checkbox(checked = iot, onCheckedChange = { iot = it; prefs.edit().putBoolean("iot", it).apply() })
                                 Text("IoT 模式")
@@ -611,13 +611,13 @@ private fun MtkApp() {
                 if (state.running) {
                     MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · 总进度 " + state.progress + "%", style = MaterialTheme.typography.bodySmall)
+                            Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · 总进度 " + state.progress + "%", style = MiuixTheme.textStyles.footnote1)
                             LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
                             if (state.currentProgress > 0 || state.progressText.isNotBlank()) {
-                                Text("当前读写进度 " + state.currentProgress + "%", style = MaterialTheme.typography.labelSmall)
+                                Text("当前读写进度 " + state.currentProgress + "%", style = MiuixTheme.textStyles.footnote2)
                                 LinearProgressIndicator(progress = { state.currentProgress / 100f }, modifier = Modifier.fillMaxWidth())
                                 if (state.progressText.isNotBlank()) {
-                                    Text(state.progressText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                                    Text(state.progressText, style = MiuixTheme.textStyles.footnote2, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
                                 }
                             }
                         }
@@ -721,7 +721,7 @@ private fun MtkApp() {
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("备份目录：" + state.backupDir, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                    Text("备份目录：" + state.backupDir, style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
                     Text(
                         when {
                             state.running && state.stopRequested -> "正在停止"
@@ -729,7 +729,7 @@ private fun MtkApp() {
                             state.cancelled -> "已停止"
                             else -> "退出码 " + (state.exit?.toString() ?: "—")
                         },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MiuixTheme.textStyles.footnote1,
                         color = if (state.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
                     )
                 }
@@ -750,7 +750,7 @@ private fun MtkApp() {
                     Text(
                         pendingCommands.joinToString("\n"),
                         fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MiuixTheme.textStyles.footnote1
                     )
                     Text("该操作可能写入、擦除或修改设备状态。请确认已选择正确设备和文件。")
                     OutlinedTextField(
@@ -802,7 +802,7 @@ private fun ReadPage(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Read partition(s)", style = MaterialTheme.typography.titleMedium)
+            Text("Read partition(s)", style = MiuixTheme.textStyles.title3)
             OutlinedButton(enabled = enabled, onClick = readGpt) { Text("刷新 GPT") }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -817,7 +817,7 @@ private fun ReadPage(
             Spacer(Modifier.weight(1f))
             MiuixButton(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
         }
-        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         if (state.parts.isEmpty()) {
             Text("尚未读取 GPT。先连接设备并点击「刷新 GPT」。", color = MaterialTheme.colorScheme.secondary)
         } else {
@@ -833,16 +833,16 @@ private fun ReadPage(
                             onSelection(if (it) selected + p.name else selected - p.name)
                         })
                         Column(Modifier.weight(1f)) {
-                            Text(p.name, style = MaterialTheme.typography.bodyMedium)
-                            Text(p.offset + " · " + p.length, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(p.name, style = MiuixTheme.textStyles.body2)
+                            Text(p.offset + " · " + p.length, style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
                         }
-                        Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall)
+                        Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1)
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
                 }
             }
         }
-        Text("Flash Tools · 读取整个存储区域", style = MaterialTheme.typography.titleSmall)
+        Text("Flash Tools · 读取整个存储区域", style = MiuixTheme.textStyles.subtitle)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
             OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
@@ -867,10 +867,10 @@ private fun WritePage(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Write partition(s)", style = MaterialTheme.typography.titleMedium)
+            Text("Write partition(s)", style = MiuixTheme.textStyles.title3)
             MiuixButton(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
         }
-        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         OutlinedButton(enabled = enabled, onClick = onSelectMany, modifier = Modifier.fillMaxWidth()) {
             Text("Select from directory · 多选镜像并按分区名匹配")
         }
@@ -879,8 +879,8 @@ private fun WritePage(
                 MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(p.name, style = MaterialTheme.typography.titleSmall)
-                            Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(p.name, style = MiuixTheme.textStyles.subtitle)
+                            Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
                         }
                         MiuixTextField(
                             value = writeFiles[p.name] ?: "",
@@ -929,7 +929,7 @@ private fun ErasePage(
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Erase partition(s)", style = MaterialTheme.typography.titleMedium)
+            Text("Erase partition(s)", style = MiuixTheme.textStyles.title3)
             Button(
                 enabled = enabled && selected.isNotEmpty(),
                 onClick = eraseSelected,
@@ -955,17 +955,17 @@ private fun ErasePage(
                         onSelection(if (it) selected + p.name else selected - p.name)
                     })
                     Text(p.name, Modifier.weight(1f))
-                    Text(formatSize(p.bytes), style = MaterialTheme.typography.bodySmall)
+                    Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1)
                 }
             }
         }
-        Text("Erase special regions", style = MaterialTheme.typography.titleSmall)
+        Text("Erase special regions", style = MiuixTheme.textStyles.subtitle)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Preloader") }
             OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("boot2") }
             OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("RPMB") }
         }
-        Text("擦除操作不可撤销。", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        Text("擦除操作不可撤销。", color = MaterialTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
     }
 }
 
@@ -993,7 +993,7 @@ private fun FlashToolsPage(
     var eraseStartSector by remember { mutableStateOf("0x0") }
     var eraseSectorCount by remember { mutableStateOf("1") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Read flash", style = MaterialTheme.typography.titleMedium)
+        Text("Read flash", style = MiuixTheme.textStyles.title3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(enabled = enabled, onClick = { quickRead("user") }, modifier = Modifier.weight(1f)) { Text("Read flash") }
             OutlinedButton(enabled = enabled, onClick = { quickRead("boot1") }, modifier = Modifier.weight(1f)) { Text("Read preloader") }
@@ -1003,7 +1003,7 @@ private fun FlashToolsPage(
             OutlinedButton(enabled = enabled, onClick = { quickRead("rpmb") }, modifier = Modifier.weight(1f)) { Text("Read RPMB") }
         }
         HorizontalDivider()
-        Text("Write flash", style = MaterialTheme.typography.titleMedium)
+        Text("Write flash", style = MiuixTheme.textStyles.title3)
         listOf("user" to "User flash image", "boot1" to "Preloader / Boot1 image", "boot2" to "Boot2 image", "rpmb" to "RPMB image").forEach { (area, title) ->
             MiuixTextField(
                 value = writeFiles["__flash_" + area] ?: "",
@@ -1037,14 +1037,14 @@ private fun FlashToolsPage(
             ) { Text("Write " + area) }
         }
         HorizontalDivider()
-        Text("Erase flash areas", style = MaterialTheme.typography.titleMedium)
+        Text("Erase flash areas", style = MiuixTheme.textStyles.title3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(enabled = enabled, onClick = { eraseArea("boot1") }, modifier = Modifier.weight(1f)) { Text("Erase preloader") }
             OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("Erase boot2") }
             OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("Erase RPMB") }
         }
         HorizontalDivider()
-        Text("Bootloader", style = MaterialTheme.typography.titleMedium)
+        Text("Bootloader", style = MiuixTheme.textStyles.title3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) { Text("Lock bootloader") }
             Button(
@@ -1053,7 +1053,7 @@ private fun FlashToolsPage(
             ) { Text("Unlock bootloader") }
         }
         HorizontalDivider()
-        Text("Offset Tools", style = MaterialTheme.typography.titleMedium)
+        Text("Offset Tools", style = MiuixTheme.textStyles.title3)
         var areaMenu by remember { mutableStateOf(false) }
         Box {
             OutlinedButton(onClick = { areaMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1065,7 +1065,7 @@ private fun FlashToolsPage(
                 }
             }
         }
-        Text("Read at offset", style = MaterialTheme.typography.titleSmall)
+        Text("Read at offset", style = MiuixTheme.textStyles.subtitle)
         MiuixTextField(
             value = readOffsetValue, onValueChange = { readOffsetValue = it },
             modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
@@ -1081,7 +1081,7 @@ private fun FlashToolsPage(
         ) { Text("Read offset") }
 
         HorizontalDivider()
-        Text("Write at offset", style = MaterialTheme.typography.titleSmall)
+        Text("Write at offset", style = MiuixTheme.textStyles.subtitle)
         MiuixTextField(
             value = writeOffsetValue, onValueChange = { writeOffsetValue = it },
             modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始字节偏移"
@@ -1105,7 +1105,7 @@ private fun FlashToolsPage(
         ) { Text("Write offset") }
 
         HorizontalDivider()
-        Text("Erase at offset", style = MaterialTheme.typography.titleSmall)
+        Text("Erase at offset", style = MiuixTheme.textStyles.subtitle)
         MiuixTextField(
             value = eraseStartSector, onValueChange = { eraseStartSector = it },
             modifier = Modifier.fillMaxWidth(), singleLine = true, label = "起始扇区"
@@ -1120,30 +1120,30 @@ private fun FlashToolsPage(
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Erase sectors") }
-        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.error)
     }
 }
 
 @Composable
 private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExport: (String) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Keys", style = MaterialTheme.typography.titleMedium)
-        Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("Keys", style = MiuixTheme.textStyles.title3)
+        Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         MiuixButton(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
         val keyRows = state.logs.mapNotNull { line ->
             val match = Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})").find(line)
             if (match != null) match.groupValues[1] to match.groupValues[2] else null
         }.distinctBy { it.first }
-        Text("密钥结果", style = MaterialTheme.typography.titleSmall)
+        Text("密钥结果", style = MiuixTheme.textStyles.subtitle)
         if (keyRows.isEmpty()) {
-            Text("密钥结果和保存信息会显示在日志中。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Text("密钥结果和保存信息会显示在日志中。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(keyRows) { item ->
                     MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(Modifier.padding(8.dp)) {
-                            Text(item.first, style = MaterialTheme.typography.labelLarge)
-                            Text(item.second, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            Text(item.first, style = MiuixTheme.textStyles.subtitle)
+                            Text(item.second, fontFamily = FontFamily.Monospace, style = MiuixTheme.textStyles.footnote1)
                         }
                     }
                 }
@@ -1154,10 +1154,10 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
                 Text("导出 hwparam.json · " + formatSize(file.bytes))
             }
         }
-        Text("最近日志", style = MaterialTheme.typography.titleSmall)
+        Text("最近日志", style = MiuixTheme.textStyles.subtitle)
         LazyColumn(Modifier.weight(1f)) {
             items(state.logs.takeLast(100)) { line ->
-                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text(line, fontFamily = FontFamily.Monospace, style = MiuixTheme.textStyles.footnote1)
             }
         }
     }
@@ -1174,8 +1174,8 @@ private fun CommandPage(
     run: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Advanced command console", style = MaterialTheme.typography.titleMedium)
-        Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("Advanced command console", style = MiuixTheme.textStyles.title3)
+        Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         MiuixTextField(
             value = commandLine, onValueChange = onCommandChange,
             modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
@@ -1197,31 +1197,31 @@ private fun CommandPage(
             enabled = enabled && commandLine.isNotBlank() && (!needsConfirmation || confirmation == BridgeApi.CONFIRM_PHRASE),
             onClick = run, modifier = Modifier.fillMaxWidth()
         ) { Text("执行原版命令") }
-        Text("完整 CLI 入口仍然可用：分区/闪存、DA、RPMB、BROM、Preloader、Meta、Payload、Stage2、脚本及多命令。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("完整 CLI 入口仍然可用：分区/闪存、DA、RPMB、BROM、Preloader、Meta、Payload、Stage2、脚本及多命令。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
     }
 }
 
 @Composable
 private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Debug Log", style = MaterialTheme.typography.titleMedium)
-        Text(state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+        Text("Debug Log", style = MiuixTheme.textStyles.title3)
+        Text(state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             state.logs.takeLast(600).forEach { line ->
-                Text(line, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                Text(line, fontFamily = FontFamily.Monospace, style = MiuixTheme.textStyles.footnote1)
             }
         }
         HorizontalDivider()
-        Text("备份文件", style = MaterialTheme.typography.titleSmall)
+        Text("备份文件", style = MiuixTheme.textStyles.subtitle)
         if (state.backups.isEmpty()) {
-            Text("暂无备份文件。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
+            Text("暂无备份文件。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
         } else {
             LazyColumn(Modifier.heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(state.backups, key = { it.name }) { file ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
-                            Text(file.name, style = MaterialTheme.typography.bodySmall)
-                            Text(formatSize(file.bytes), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            Text(file.name, style = MiuixTheme.textStyles.footnote1)
+                            Text(formatSize(file.bytes), style = MiuixTheme.textStyles.footnote2, color = MaterialTheme.colorScheme.secondary)
                         }
                         TextButton(enabled = enabled, onClick = { onExport(file.name) }) { Text("导出") }
                     }

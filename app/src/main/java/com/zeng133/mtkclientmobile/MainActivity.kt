@@ -32,6 +32,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar as MiuixSmallTopAppBar
+import top.yukonga.miuix.kmp.basic.TabRow as MiuixTabRow
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -427,36 +435,40 @@ private fun MtkApp() {
         }
     }
 
+    val miuixThemeController = remember(darkMode) {
+        ThemeController(if (darkMode) ColorSchemeMode.Dark else ColorSchemeMode.Light)
+    }
     MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
+        MiuixTheme(controller = miuixThemeController) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        Text("MTKClient Mobile", style = MaterialTheme.typography.titleLarge)
-                        Text("原版 GUI 功能布局 · Termux 后端", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                    }
-                    if (state.running) {
-                        Button(
-                            enabled = !state.stopRequested,
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        withContext(Dispatchers.IO) { BridgeApi.stop(token.trim()) }
-                                        message = "已请求停止当前任务。"
-                                    } catch (e: Exception) {
-                                        message = "停止失败：" + e.message
+                MiuixSmallTopAppBar(
+                    title = "MTKClient Mobile",
+                    subtitle = if (message.isBlank()) "Termux 后端" else message,
+                    actions = {
+                        if (state.running) {
+                            Button(
+                                enabled = !state.stopRequested,
+                                onClick = {
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { BridgeApi.stop(token.trim()) }
+                                            message = "已请求停止当前任务。"
+                                        } catch (e: Exception) {
+                                            message = "停止失败：" + e.message
+                                        }
                                     }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                        ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                            ) { Text(if (state.stopRequested) "正在停止" else "停止") }
+                        }
                     }
-                }
+                )
 
-                Card(Modifier.fillMaxWidth()) {
+                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("设备连接", style = MaterialTheme.typography.titleSmall)
@@ -474,12 +486,12 @@ private fun MtkApp() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.secondary
                         )
-                        OutlinedTextField(
+                        MiuixTextField(
                             value = token,
                             onValueChange = { token = it; prefs.edit().putString("token", it).apply() },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            label = { Text("Termux 访问令牌") }
+                            label = "Termux 访问令牌"
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(onClick = {
@@ -514,9 +526,10 @@ private fun MtkApp() {
                                 }
                             }) { Text("连接设备 / GPT") }
                         }
-                        TextButton(onClick = { showConnectionSettings = !showConnectionSettings }) {
-                            Text(if (showConnectionSettings) "隐藏连接参数 ▲" else "显示连接参数 ▼")
-                        }
+                        MiuixTextButton(
+                            text = if (showConnectionSettings) "隐藏连接参数 ▲" else "显示连接参数 ▼",
+                            onClick = { showConnectionSettings = !showConnectionSettings }
+                        )
                         if (showConnectionSettings) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = { importFor("preloader") }, modifier = Modifier.weight(1f)) { Text("选择 Preloader") }
@@ -543,7 +556,7 @@ private fun MtkApp() {
                 }
 
                 if (state.running) {
-                    Card(Modifier.fillMaxWidth()) {
+                    MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · 总进度 " + state.progress + "%", style = MaterialTheme.typography.bodySmall)
                             LinearProgressIndicator(progress = { state.progress / 100f }, modifier = Modifier.fillMaxWidth())
@@ -558,11 +571,12 @@ private fun MtkApp() {
                     }
                 }
 
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Page.values().forEach { p ->
-                        FilterChip(selected = page == p, onClick = { page = p }, label = { Text(p.title) })
-                    }
-                }
+                MiuixTabRow(
+                    tabs = Page.values().map { it.title },
+                    selectedTabIndex = Page.values().indexOf(page),
+                    onTabSelected = { index -> page = Page.values()[index] },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 when (page) {
                     Page.READ -> ReadPage(
@@ -717,6 +731,7 @@ private fun MtkApp() {
             }
         )
         }
+        }
     }
 }
 
@@ -808,7 +823,7 @@ private fun WritePage(
         }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.parts, key = { it.name }) { p ->
-                Card(Modifier.fillMaxWidth()) {
+                MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(p.name, style = MaterialTheme.typography.titleSmall)
@@ -1072,7 +1087,7 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(keyRows) { item ->
-                    Card(Modifier.fillMaxWidth()) {
+                    MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                         Column(Modifier.padding(8.dp)) {
                             Text(item.first, style = MaterialTheme.typography.labelLarge)
                             Text(item.second, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)

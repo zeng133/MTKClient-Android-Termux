@@ -79,6 +79,23 @@ class CommandParserTests(unittest.TestCase):
             backend.launch_sequence([f"r boot {target}"], "GUI read")
         self.assertEqual(target.read_bytes(), b"do-not-overwrite")
 
+    def test_add_log_extracts_device_connection_info(self) -> None:
+        backend.add_log("CPU: MT6580()")
+        backend.add_log("HW code: 0x6580")
+        backend.add_log("Device is in Preloader-Mode.")
+        backend.add_log("DaHandler - Device is unprotected.")
+        self.assertIn("MT6580", backend.device_info["chip"])
+        self.assertEqual(backend.device_info["hwcode"], "0x6580")
+        self.assertEqual(backend.device_info["mode"], "Preloader")
+        self.assertIn("未启用", backend.device_info["security"])
+
+    def test_add_log_parses_original_cli_progress_percentage(self) -> None:
+        backend.job.update({"step": 2, "total_steps": 4, "progress": 25, "current_progress": 0})
+        backend.add_log("Progress: |█████-----| 50.0% (0x100/0x200), 1.25 MB/s left")
+        self.assertEqual(backend.job["current_progress"], 50)
+        self.assertEqual(backend.job["progress"], 37)
+        self.assertIn("1.25 MB/s", backend.job["progress_text"])
+
     def test_gui_sequence_requires_confirmation_for_erase(self) -> None:
         with self.assertRaises(ValueError):
             backend.launch_sequence(["e cache"], "GUI erase")

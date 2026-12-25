@@ -539,7 +539,7 @@ private fun MtkApp() {
     val miuixThemeController = remember(themeMode) {
         ThemeController(selectedThemeMode)
     }
-    val scrollBehavior = MiuixScrollBehavior()
+    val scrollBehavior = key(page) { MiuixScrollBehavior() }
 
     MiuixTheme(controller = miuixThemeController) {
         MiuixScaffold(
@@ -1818,7 +1818,6 @@ private fun MorePage(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("设置", style = MiuixTheme.textStyles.title2)
         Text("外观", style = MiuixTheme.textStyles.subtitle)
         MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
             OverlayDropdownPreference(

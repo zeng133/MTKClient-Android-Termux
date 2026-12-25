@@ -1806,10 +1806,18 @@ private fun CommandPage(
             }
         }
         if (needsConfirmation) {
-            OutlinedTextField(
-                value = confirmation, onValueChange = onConfirmationChange,
-                modifier = Modifier.fillMaxWidth(), singleLine = true,
-                label = { Text("输入确认语句") }, placeholder = { Text(BridgeApi.CONFIRM_PHRASE) }
+            MiuixTextField(
+                value = confirmation,
+                onValueChange = onConfirmationChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = "输入确认语句",
+                useLabelAsPlaceholder = true
+            )
+            Text(
+                BridgeApi.CONFIRM_PHRASE,
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
             )
         }
         MiuixButton(
@@ -1842,7 +1850,11 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
                             Text(file.name, style = MiuixTheme.textStyles.footnote1)
                             Text(formatSize(file.bytes), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
-                        TextButton(enabled = enabled, onClick = { onExport(file.name) }) { Text("导出") }
+                        MiuixTextButton(
+                            text = "导出",
+                            enabled = enabled,
+                            onClick = { onExport(file.name) }
+                        )
                     }
                 }
             }

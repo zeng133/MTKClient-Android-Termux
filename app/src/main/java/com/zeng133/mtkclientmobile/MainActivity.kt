@@ -315,50 +315,6 @@ private fun OutlinedButton(
     )
 }
 
-/** File pickers use Miuix overlay dialogs rather than Material dropdown menus. */
-@Composable
-private fun DropdownMenu(
-    expanded: Boolean,
-    onDismissRequest: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    OverlayDialog(
-        show = expanded,
-        title = "选择文件",
-        onDismissRequest = onDismissRequest,
-        maxWidth = 420.dp
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            content = content
-        )
-    }
-}
-
-@Composable
-private fun DropdownMenuItem(
-    text: @Composable () -> Unit,
-    onClick: () -> Unit
-) {
-    MiuixSurface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MiuixTheme.colorScheme.surfaceContainer,
-        contentColor = MiuixTheme.colorScheme.onSurfaceContainer,
-        shadowElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            text()
-        }
-    }
-}
-
-
 private enum class Page(val title: String) {
     DEVICE("设备"), READ("读取"), WRITE("写入"), ERASE("擦除"), TOOLS("Flash Tools"),
     KEYS("Keys"), COMMAND("命令"), LOG("Debug Log"), MORE("设置")
@@ -1353,33 +1309,22 @@ private fun WritePage(
                                 singleLine = true,
                                 label = "镜像路径"
                             )
-                            var expanded by remember(part.name) { mutableStateOf(false) }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    enabled = enabled,
-                                    onClick = { onSelectFile(part.name) },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("手机文件", style = MiuixTheme.textStyles.body2) }
-                                OutlinedButton(
-                                    enabled = uploadedFiles.isNotEmpty(),
-                                    onClick = { expanded = true },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("已导入文件", style = MiuixTheme.textStyles.body2) }
-                            }
-                            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                uploadedFiles.forEach { remote ->
-                                    DropdownMenuItem(
-                                        text = { Text(remote.name, maxLines = 1, style = MiuixTheme.textStyles.body2) },
-                                        onClick = {
-                                            onPathChange(part.name, remote.path)
-                                            expanded = false
-                                        }
-                                    )
+                            OutlinedButton(
+                                enabled = enabled,
+                                onClick = { onSelectFile(part.name) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("从手机选择镜像", style = MiuixTheme.textStyles.body2) }
+                            val selectedUpload = uploadedFiles.indexOfFirst { it.path == writeFiles[part.name] }
+                            OverlayDropdownPreference(
+                                title = "从已导入文件选择",
+                                summary = if (selectedUpload >= 0) uploadedFiles[selectedUpload].name else "选择 Termux 中已导入的镜像",
+                                items = uploadedFiles.map { it.name },
+                                selectedIndex = selectedUpload.coerceAtLeast(0),
+                                showValue = false,
+                                onSelectedIndexChange = { index ->
+                                    uploadedFiles.getOrNull(index)?.let { onPathChange(part.name, it.path) }
                                 }
-                            }
+                            )
                         }
                     }
                 }
@@ -1517,8 +1462,6 @@ private fun FlashToolsPage(
     var writeLengthValue by remember { mutableStateOf("0x200") }
     var eraseStartSector by remember { mutableStateOf("0x0") }
     var eraseSectorCount by remember { mutableStateOf("1") }
-    var areaPickerOpen by remember { mutableStateOf(false) }
-
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1566,7 +1509,6 @@ private fun FlashToolsPage(
                     "boot2" to "Boot2 镜像",
                     "rpmb" to "RPMB 镜像"
                 ).forEach { (area, title) ->
-                    var expanded by remember(area) { mutableStateOf(false) }
                     MiuixTextField(
                         value = writeFiles["__flash_" + area] ?: "",
                         onValueChange = { updateFile("__flash_" + area, it) },
@@ -1574,32 +1516,22 @@ private fun FlashToolsPage(
                         singleLine = true,
                         label = title
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            enabled = enabled,
-                            onClick = { importFile(area) },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("手机文件", style = MiuixTheme.textStyles.body2) }
-                        OutlinedButton(
-                            enabled = uploadedFiles.isNotEmpty(),
-                            onClick = { expanded = true },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("已导入文件", style = MiuixTheme.textStyles.body2) }
-                    }
-                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                        uploadedFiles.forEach { remote ->
-                            DropdownMenuItem(
-                                text = { Text(remote.name, maxLines = 1, style = MiuixTheme.textStyles.body2) },
-                                onClick = {
-                                    updateFile("__flash_" + area, remote.path)
-                                    expanded = false
-                                }
-                            )
+                    OutlinedButton(
+                        enabled = enabled,
+                        onClick = { importFile(area) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("从手机选择镜像", style = MiuixTheme.textStyles.body2) }
+                    val selectedUpload = uploadedFiles.indexOfFirst { it.path == writeFiles["__flash_" + area] }
+                    OverlayDropdownPreference(
+                        title = "从已导入文件选择",
+                        summary = if (selectedUpload >= 0) uploadedFiles[selectedUpload].name else "选择 Termux 中已导入的镜像",
+                        items = uploadedFiles.map { it.name },
+                        selectedIndex = selectedUpload.coerceAtLeast(0),
+                        showValue = false,
+                        onSelectedIndexChange = { index ->
+                            uploadedFiles.getOrNull(index)?.let { updateFile("__flash_" + area, it.path) }
                         }
-                    }
+                    )
                     MiuixButton(
                         enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
                         onClick = { quickWrite(area, writeFiles["__flash_" + area] ?: "") },
@@ -1667,26 +1599,15 @@ private fun FlashToolsPage(
         MiuixCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Offset Tools", style = MiuixTheme.textStyles.subtitle)
-                OutlinedButton(
-                    onClick = { areaPickerOpen = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("存储区域：$offsetArea", style = MiuixTheme.textStyles.body2)
-                }
-                DropdownMenu(
-                    expanded = areaPickerOpen,
-                    onDismissRequest = { areaPickerOpen = false }
-                ) {
-                    listOf("user", "boot1", "boot2").forEach { area ->
-                        DropdownMenuItem(
-                            text = { Text(area, style = MiuixTheme.textStyles.body2) },
-                            onClick = {
-                                offsetArea = area
-                                areaPickerOpen = false
-                            }
-                        )
+                OverlayDropdownPreference(
+                    title = "存储区域",
+                    summary = "偏移操作作用的存储区域",
+                    items = listOf("user", "boot1", "boot2"),
+                    selectedIndex = listOf("user", "boot1", "boot2").indexOf(offsetArea).coerceAtLeast(0),
+                    onSelectedIndexChange = { index ->
+                        offsetArea = listOf("user", "boot1", "boot2").getOrElse(index) { "user" }
                     }
-                }
+                )
 
                 Text("按字节偏移读取", style = MiuixTheme.textStyles.subtitle)
                 MiuixTextField(

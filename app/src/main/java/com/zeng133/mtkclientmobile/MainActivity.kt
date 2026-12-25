@@ -493,7 +493,7 @@ private fun MtkApp() {
     }
     MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
         MiuixTheme(controller = miuixThemeController) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize(), color = MiuixTheme.colorScheme.background) {
             Column(
                 Modifier.fillMaxSize().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -515,7 +515,7 @@ private fun MtkApp() {
                                         }
                                     }
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
                             ) { Text(if (state.stopRequested) "正在停止" else "停止") }
                         }
                     }
@@ -525,7 +525,7 @@ private fun MtkApp() {
                     Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("设备连接", style = MiuixTheme.textStyles.subtitle)
-                            Text(message, style = MiuixTheme.textStyles.footnote1, color = if (message.contains("在线")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary)
+                            Text(message, style = MiuixTheme.textStyles.footnote1, color = if (message.contains("在线")) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         val deviceSummary = listOfNotNull(
                             state.device.chip.takeIf { it.isNotBlank() }?.let { "芯片 $it" },
@@ -537,7 +537,7 @@ private fun MtkApp() {
                         Text(
                             if (deviceSummary.isEmpty()) "设备信息：等待 MTKClient 识别设备" else deviceSummary.joinToString(" · "),
                             style = MiuixTheme.textStyles.footnote1,
-                            color = MaterialTheme.colorScheme.secondary
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                         MiuixTextField(
                             value = token,
@@ -617,7 +617,7 @@ private fun MtkApp() {
                                 Text("当前读写进度 " + state.currentProgress + "%", style = MiuixTheme.textStyles.footnote2)
                                 LinearProgressIndicator(progress = { state.currentProgress / 100f }, modifier = Modifier.fillMaxWidth())
                                 if (state.progressText.isNotBlank()) {
-                                    Text(state.progressText, style = MiuixTheme.textStyles.footnote2, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                                    Text(state.progressText, style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                                 }
                             }
                         }
@@ -721,7 +721,7 @@ private fun MtkApp() {
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("备份目录：" + state.backupDir, style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary, maxLines = 1)
+                    Text("备份目录：" + state.backupDir, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary, maxLines = 1)
                     Text(
                         when {
                             state.running && state.stopRequested -> "正在停止"
@@ -730,7 +730,7 @@ private fun MtkApp() {
                             else -> "退出码 " + (state.exit?.toString() ?: "—")
                         },
                         style = MiuixTheme.textStyles.footnote1,
-                        color = if (state.running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                        color = if (state.running) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceVariantSummary
                     )
                 }
             }
@@ -772,7 +772,7 @@ private fun MtkApp() {
                         pendingCommands = emptyList()
                         riskConfirmText = ""
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
                 ) { Text("确认执行") }
             },
             dismissButton = {
@@ -817,9 +817,9 @@ private fun ReadPage(
             Spacer(Modifier.weight(1f))
             MiuixButton(enabled = enabled && selected.isNotEmpty(), onClick = readSelected) { Text("Read partition(s)") }
         }
-        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text("GPT 分区：" + state.parts.size + " 项 · 已选 " + selected.size + " 项", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         if (state.parts.isEmpty()) {
-            Text("尚未读取 GPT。先连接设备并点击「刷新 GPT」。", color = MaterialTheme.colorScheme.secondary)
+            Text("尚未读取 GPT。先连接设备并点击「刷新 GPT」。", color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(state.parts, key = { it.name }) { p ->
@@ -834,11 +834,11 @@ private fun ReadPage(
                         })
                         Column(Modifier.weight(1f)) {
                             Text(p.name, style = MiuixTheme.textStyles.body2)
-                            Text(p.offset + " · " + p.length, style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+                            Text(p.offset + " · " + p.length, style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1)
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+                    HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
                 }
             }
         }
@@ -870,7 +870,7 @@ private fun WritePage(
             Text("Write partition(s)", style = MiuixTheme.textStyles.title3)
             MiuixButton(enabled = enabled && writeFiles.values.any { it.isNotBlank() }, onClick = writeSelected) { Text("Write selected") }
         }
-        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text("选择每个分区对应的 .bin / .img 镜像；手机文件会先导入 Termux inbox。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         OutlinedButton(enabled = enabled, onClick = onSelectMany, modifier = Modifier.fillMaxWidth()) {
             Text("Select from directory · 多选镜像并按分区名匹配")
         }
@@ -880,7 +880,7 @@ private fun WritePage(
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(p.name, style = MiuixTheme.textStyles.subtitle)
-                            Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+                            Text(formatSize(p.bytes), style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         MiuixTextField(
                             value = writeFiles[p.name] ?: "",
@@ -933,7 +933,7 @@ private fun ErasePage(
             Button(
                 enabled = enabled && selected.isNotEmpty(),
                 onClick = eraseSelected,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
             ) { Text("Erase selected") }
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -965,7 +965,7 @@ private fun ErasePage(
             OutlinedButton(enabled = enabled, onClick = { eraseArea("boot2") }, modifier = Modifier.weight(1f)) { Text("boot2") }
             OutlinedButton(enabled = enabled, onClick = { eraseArea("rpmb") }, modifier = Modifier.weight(1f)) { Text("RPMB") }
         }
-        Text("擦除操作不可撤销。", color = MaterialTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
+        Text("擦除操作不可撤销。", color = MiuixTheme.colorScheme.error, style = MiuixTheme.textStyles.footnote1)
     }
 }
 
@@ -1049,7 +1049,7 @@ private fun FlashToolsPage(
             OutlinedButton(enabled = enabled, onClick = lock, modifier = Modifier.weight(1f)) { Text("Lock bootloader") }
             Button(
                 enabled = enabled, onClick = unlock, modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error)
             ) { Text("Unlock bootloader") }
         }
         HorizontalDivider()
@@ -1117,10 +1117,10 @@ private fun FlashToolsPage(
         Button(
             enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
             onClick = { runEraseOffset(eraseStartSector, eraseSectorCount, offsetArea) },
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            colors = ButtonDefaults.buttonColors(containerColor = MiuixTheme.colorScheme.error),
             modifier = Modifier.fillMaxWidth()
         ) { Text("Erase sectors") }
-        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.error)
+        Text("写入和擦除偏移需要二次确认；地址/长度请按原版 MTKClient 参数规则填写（支持十进制或 0x 十六进制）。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.error)
     }
 }
 
@@ -1128,7 +1128,7 @@ private fun FlashToolsPage(
 private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExport: (String) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Keys", style = MiuixTheme.textStyles.title3)
-        Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text("Generate RPMB / FDE / hardware keys through the original DA key routine.", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         MiuixButton(enabled = enabled, onClick = generate, modifier = Modifier.fillMaxWidth()) { Text("Generate Keys") }
         val keyRows = state.logs.mapNotNull { line ->
             val match = Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})").find(line)
@@ -1136,7 +1136,7 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
         }.distinctBy { it.first }
         Text("密钥结果", style = MiuixTheme.textStyles.subtitle)
         if (keyRows.isEmpty()) {
-            Text("密钥结果和保存信息会显示在日志中。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+            Text("密钥结果和保存信息会显示在日志中。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 items(keyRows) { item ->
@@ -1175,7 +1175,7 @@ private fun CommandPage(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Advanced command console", style = MiuixTheme.textStyles.title3)
-        Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text("执行当前 Termux 中的原版 mtk.py / stage2.py 命令。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         MiuixTextField(
             value = commandLine, onValueChange = onCommandChange,
             modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
@@ -1197,7 +1197,7 @@ private fun CommandPage(
             enabled = enabled && commandLine.isNotBlank() && (!needsConfirmation || confirmation == BridgeApi.CONFIRM_PHRASE),
             onClick = run, modifier = Modifier.fillMaxWidth()
         ) { Text("执行原版命令") }
-        Text("完整 CLI 入口仍然可用：分区/闪存、DA、RPMB、BROM、Preloader、Meta、Payload、Stage2、脚本及多命令。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text("完整 CLI 入口仍然可用：分区/闪存、DA、RPMB、BROM、Preloader、Meta、Payload、Stage2、脚本及多命令。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
     }
 }
 
@@ -1205,7 +1205,7 @@ private fun CommandPage(
 private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Debug Log", style = MiuixTheme.textStyles.title3)
-        Text(state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+        Text(state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
             state.logs.takeLast(600).forEach { line ->
                 Text(line, fontFamily = FontFamily.Monospace, style = MiuixTheme.textStyles.footnote1)
@@ -1214,14 +1214,14 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
         HorizontalDivider()
         Text("备份文件", style = MiuixTheme.textStyles.subtitle)
         if (state.backups.isEmpty()) {
-            Text("暂无备份文件。", style = MiuixTheme.textStyles.footnote1, color = MaterialTheme.colorScheme.secondary)
+            Text("暂无备份文件。", style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
         } else {
             LazyColumn(Modifier.heightIn(max = 140.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(state.backups, key = { it.name }) { file ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(file.name, style = MiuixTheme.textStyles.footnote1)
-                            Text(formatSize(file.bytes), style = MiuixTheme.textStyles.footnote2, color = MaterialTheme.colorScheme.secondary)
+                            Text(formatSize(file.bytes), style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
                         }
                         TextButton(enabled = enabled, onClick = { onExport(file.name) }) { Text("导出") }
                     }

@@ -89,12 +89,16 @@ logs: list[str] = []
 partitions: list[dict[str, Any]] = []
 active_process: subprocess.Popen[str] | None = None
 cancel_requested = False
+device_info: dict[str, str] = {
+    "chip": "", "hwcode": "", "mode": "", "security": "", "stage": "",
+}
 job: dict[str, Any] = {
     "kind": "空闲", "running": False, "exit_code": None,
     "started_at": None, "finished_at": None, "output_file": None,
     "size_bytes": None, "sha256": None, "error": None,
     "cancelled": False, "stop_requested": False, "command_line": None,
     "step": 0, "total_steps": 0, "progress": 0,
+    "current_progress": 0, "progress_text": "",
 }
 
 if PARTITIONS_FILE.exists():
@@ -112,6 +116,39 @@ def add_log(line: str) -> None:
         logs.append(line)
         if len(logs) > 1600:
             del logs[:len(logs) - 1600]
+
+        # Device details are derived only from actual MTKClient output.
+        match = re.search(r"\\bCPU\\s*:\\s*([^\\r\\n]+)", line, re.IGNORECASE)
+        if match:
+            device_info["chip"] = match.group(1).strip()
+        match = re.search(r"\\bHW code\\s*:\\s*(0x[0-9a-fA-F]+)", line, re.IGNORECASE)
+        if match:
+            device_info["hwcode"] = match.group(1).lower()
+        match = re.search(r"Device is in\\s+(BROM|Preloader|DA)[ -]Mode", line, re.IGNORECASE)
+        if match:
+            mode = match.group(1)
+            device_info["mode"] = "BROM" if mode.lower() == "brom" else mode.title()
+        if "device is unprotected" in line.lower():
+            device_info["security"] = "未启用 SLA/DAA/SBC"
+        elif "device is protected" in line.lower():
+            device_info["security"] = "安全保护已启用"
+        if "connected to stage2" in line.lower():
+            device_info["stage"] = "已连接 DA Stage2"
+        elif "got loader sync" in line.lower():
+            device_info["stage"] = "DA Loader 同步成功"
+        elif "preloader detected" in line.lower():
+            device_info["stage"] = "已识别 Preloader"
+
+        # Original MTKClient progress bars report a percentage in stdout.
+        if "progress:" in line.lower():
+            match = re.search(r"([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%", line)
+            if match:
+                percent = max(0.0, min(100.0, float(match.group(1))))
+                step = max(1, int(job.get("step", 1)))
+                total = max(1, int(job.get("total_steps", 1)))
+                job["current_progress"] = int(percent)
+                job["progress_text"] = line[-180:]
+                job["progress"] = int(((step - 1) + percent / 100.0) / total * 100.0)
 
 
 def parse_partition_line(line: str) -> dict[str, Any] | None:
@@ -365,6 +402,8 @@ def launch_argv(
             "size_bytes": None, "sha256": None, "error": None,
             "cancelled": False, "stop_requested": False,
             "command_line": shlex.join(argv),
+            "step": 1, "total_steps": 1, "progress": 0,
+            "current_progress": 0, "progress_text": "",
         }
 
     try:
@@ -505,6 +544,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
             "cancelled": False, "stop_requested": False,
             "command_line": " && ".join(shlex.join(argv) for argv in commands),
             "step": 0, "total_steps": len(commands), "progress": 0,
+            "current_progress": 0, "progress_text": "",
         }
 
     def worker() -> None:
@@ -518,6 +558,8 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                     if cancel_requested:
                         break
                     job["step"] = index
+                    job["current_progress"] = 0
+                    job["progress_text"] = ""
                     job["progress"] = int(((index - 1) / len(commands)) * 100)
                 label = shlex.join(argv)
                 add_log(f"[GUI] [{index}/{len(commands)}] {label}")
@@ -704,6 +746,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True, "job": dict(job), "partitions": list(partitions),
                 "logs": list(logs[-600:]), "backup_dir": str(BACKUP_DIR),
                 "commands": COMMANDS_SCHEMA,
+                "device": dict(device_info),
                 "backup_files": [
                     {"name": p.name, "size_bytes": p.stat().st_size}
                     for p in sorted(BACKUP_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)

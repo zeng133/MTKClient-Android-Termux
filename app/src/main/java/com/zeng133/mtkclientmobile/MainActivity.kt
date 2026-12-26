@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -561,18 +563,44 @@ private fun MtkApp() {
         )
     }
     val pageStateHolder = rememberSaveableStateHolder()
+    var isPagerNavigating by remember { mutableStateOf(false) }
+    var pagerNavigationJob by remember { mutableStateOf<Job?>(null) }
 
-    LaunchedEffect(page, isSubPage) {
-        if (!isSubPage) {
-            val targetIndex = mainTabPages.indexOf(page)
-            if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
+    fun navigateToMainTab(targetPage: Page) {
+        val targetIndex = mainTabPages.indexOf(targetPage)
+        if (targetIndex < 0) return
+
+        if (isSubPage) {
+            page = targetPage
+            return
+        }
+
+        if (targetIndex == pagerState.currentPage && pagerNavigationJob == null) {
+            page = targetPage
+            return
+        }
+
+        pagerNavigationJob?.cancel()
+        page = targetPage
+        isPagerNavigating = true
+        pagerNavigationJob = scope.launch {
+            val thisJob = currentCoroutineContext()[Job]
+            try {
                 pagerState.animateScrollToPage(targetIndex)
+            } finally {
+                if (pagerNavigationJob == thisJob) {
+                    isPagerNavigating = false
+                    pagerNavigationJob = null
+                    mainTabPages.getOrNull(pagerState.currentPage)?.let { settledPage ->
+                        page = settledPage
+                    }
+                }
             }
         }
     }
 
-    LaunchedEffect(pagerState.currentPage, isSubPage) {
-        if (!isSubPage) {
+    LaunchedEffect(pagerState.currentPage, isSubPage, isPagerNavigating) {
+        if (!isSubPage && !isPagerNavigating) {
             mainTabPages.getOrNull(pagerState.currentPage)?.let { targetPage ->
                 if (page != targetPage) page = targetPage
             }
@@ -612,7 +640,7 @@ private fun MtkApp() {
                                 scrollBehavior = pageScrollBehavior,
                                 onBack = if (isSubPage) ({ page = previousPage }) else null,
                                 onMore = if (activePage == Page.DEVICE || activePage == Page.READ || activePage == Page.WRITE) {
-                                    { page = Page.MORE }
+                                    { navigateToMainTab(Page.MORE) }
                                 } else {
                                     null
                                 }
@@ -878,12 +906,7 @@ private fun MtkApp() {
                 MtkBottomNavigationBar(
                     selectedIndex = selectedTabIndex,
                     onSelect = { index ->
-                        page = when (index) {
-                            0 -> Page.DEVICE
-                            1 -> Page.READ
-                            2 -> Page.WRITE
-                            else -> Page.MORE
-                        }
+                        mainTabPages.getOrNull(index)?.let(::navigateToMainTab)
                     },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)

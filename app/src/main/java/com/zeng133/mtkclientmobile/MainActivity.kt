@@ -873,6 +873,7 @@ private fun MtkApp() {
                         }
                     }
                 }
+                    }
 
                 MtkBottomNavigationBar(
                     selectedIndex = selectedTabIndex,

@@ -1,12 +1,17 @@
 package com.zeng133.mtkclientmobile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -199,13 +204,13 @@ private fun TransparentMtkNavigationBar(
                             painter = rememberSymbolPainter(item.first),
                             contentDescription = item.third,
                             tint = if (selected) MiuixTheme.colorScheme.onSurface
-                            else MiuixTheme.colorScheme.onSurfaceVariant
+                            else MiuixTheme.colorScheme.onSurfaceSecondary
                         )
                         Text(
                             text = item.second,
                             fontSize = 11.sp,
                             color = if (selected) MiuixTheme.colorScheme.onSurface
-                            else MiuixTheme.colorScheme.onSurfaceVariant
+                            else MiuixTheme.colorScheme.onSurfaceSecondary
                         )
                     }
                 }

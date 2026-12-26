@@ -1,19 +1,35 @@
 package com.zeng133.mtkclientmobile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
@@ -102,14 +118,100 @@ internal fun MtkBottomNavigationBar(
             GlassNavigationItem(MiuixIcons.Symbol.Settings.toImageVector(), "设置")
         )
     }
-    GlassNavigationBar(
-        items = items,
-        selectedIndex = selectedIndex,
-        onSelect = onSelect,
-        backdrop = backdrop,
-        modifier = modifier,
-        defaultWindowInsetsPadding = true
-    )
+    if (backdrop != null) {
+        GlassNavigationBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            backdrop = backdrop,
+            modifier = modifier,
+            defaultWindowInsetsPadding = true
+        )
+    } else {
+        TransparentMtkNavigationBar(
+            selectedIndex = selectedIndex,
+            onSelect = onSelect,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun TransparentMtkNavigationBar(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val items = remember {
+        listOf(
+            Triple(MiuixIcons.Symbol.Device, "设备", "设备"),
+            Triple(MiuixIcons.Symbol.Read, "读取", "读取"),
+            Triple(MiuixIcons.Symbol.Edit, "写入", "写入"),
+            Triple(MiuixIcons.Symbol.Settings, "设置", "设置")
+        )
+    }
+
+    // Match Miuix GlassNavigationBar's minimum bottom inset without painting
+    // an opaque capsule behind content on devices that cannot run RuntimeShader.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val bottomInset = with(density) {
+        maxOf(
+            WindowInsets.navigationBars.getBottom(this),
+            WindowInsets.displayCutout.getBottom(this),
+            WindowInsets.captionBar.getBottom(this),
+            24.dp.roundToPx()
+        ).toDp()
+    }
+
+    Column(modifier = modifier.padding(bottom = bottomInset)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(54.dp)
+                .clip(CircleShape)
+                .border(1.dp, MiuixTheme.colorScheme.outline.copy(alpha = 0.55f), CircleShape),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            items.forEachIndexed { index, item ->
+                val selected = selectedIndex == index
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .padding(3.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (selected) MiuixTheme.colorScheme.surfaceContainerHigh
+                            else Color.Transparent
+                        )
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onSelect(index)
+                        },
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(item.first),
+                            contentDescription = item.third,
+                            tint = if (selected) MiuixTheme.colorScheme.onSurface
+                            else MiuixTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = item.second,
+                            fontSize = 11.sp,
+                            color = if (selected) MiuixTheme.colorScheme.onSurface
+                            else MiuixTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** Miuix-native section label used by grouped cards. */

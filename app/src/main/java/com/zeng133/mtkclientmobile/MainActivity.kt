@@ -12,6 +12,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -24,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -1061,75 +1067,83 @@ private fun DeviceDashboard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                MiuixCard(
-                    modifier = Modifier.weight(0.92f).height(158.dp),
-                    insideMargin = PaddingValues(14.dp),
-                    colors = MiuixCardDefaults.defaultColors(
-                        color = MiuixTheme.colorScheme.secondaryContainer,
-                        contentColor = MiuixTheme.colorScheme.onSecondaryContainer
-                    ),
-                    pressFeedbackType = PressFeedbackType.Tilt,
-                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text(
-                            "Termux 后端",
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            if (backendOnline) "已连接" else "未连接",
-                            style = MiuixTheme.textStyles.title2,
-                            color = if (backendOnline) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
-                        )
-                        Text(
-                            "127.0.0.1:18765",
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                        )
-                    }
-                }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                // Keep the large left status card square. The right column uses the
+                // exact same total height and splits it into two equally tall cards.
+                val statusGap = 12.dp
+                val metricGap = 8.dp
+                val leftCardSize = (maxWidth - statusGap) * (0.92f / (0.92f + 1.18f))
 
-                Column(
-                    modifier = Modifier.weight(1.18f).height(158.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(leftCardSize),
+                    horizontalArrangement = Arrangement.spacedBy(statusGap)
                 ) {
                     MiuixCard(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        modifier = Modifier.weight(0.92f).fillMaxHeight(),
+                        insideMargin = PaddingValues(14.dp),
+                        colors = MiuixCardDefaults.defaultColors(
+                            color = MiuixTheme.colorScheme.secondaryContainer,
+                            contentColor = MiuixTheme.colorScheme.onSecondaryContainer
+                        ),
                         pressFeedbackType = PressFeedbackType.Tilt,
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
                             Text(
-                                "当前芯片",
+                                "Termux 后端",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                if (backendOnline) "已连接" else "未连接",
+                                style = MiuixTheme.textStyles.title2,
+                                color = if (backendOnline) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
+                            )
+                            Text(
+                                "127.0.0.1:18765",
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                             )
-                            Text(deviceLabel, style = MiuixTheme.textStyles.title3, maxLines = 1)
                         }
                     }
-                    MiuixCard(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
-                        pressFeedbackType = PressFeedbackType.Tilt,
-                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
+
+                    Column(
+                        modifier = Modifier.weight(1.18f).fillMaxHeight(),
+                        verticalArrangement = Arrangement.spacedBy(metricGap)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                "连接阶段",
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            )
-                            Text(stageLabel, style = MiuixTheme.textStyles.body2, maxLines = 1)
+                        MiuixCard(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            pressFeedbackType = PressFeedbackType.Tilt,
+                            onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "当前芯片",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Text(deviceLabel, style = MiuixTheme.textStyles.title3, maxLines = 1)
+                            }
+                        }
+                        MiuixCard(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                            pressFeedbackType = PressFeedbackType.Tilt,
+                            onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    "连接阶段",
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                )
+                                Text(stageLabel, style = MiuixTheme.textStyles.body2, maxLines = 1)
+                            }
                         }
                     }
                 }

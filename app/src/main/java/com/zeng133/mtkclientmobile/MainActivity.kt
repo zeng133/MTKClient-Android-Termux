@@ -27,7 +27,9 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +46,10 @@ import java.net.URLEncoder
 import java.util.Locale
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
@@ -618,12 +624,18 @@ private fun MtkApp() {
     }
 
     MiuixTheme(controller = miuixThemeController) {
+        val glassBackdrop = rememberMtkGlassBackdrop()
         MiuixScaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = MiuixTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier.fillMaxSize().then(
+                        glassBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier
+                    )
+                ) {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
@@ -902,9 +914,11 @@ private fun MtkApp() {
                     }
                 }
                     }
+                }
 
                 MtkBottomNavigationBar(
                     selectedIndex = selectedTabIndex,
+                    backdrop = glassBackdrop,
                     onSelect = { index ->
                         mainTabPages.getOrNull(index)?.let(::navigateToMainTab)
                     },
@@ -998,6 +1012,20 @@ private fun MtkApp() {
 }
 
 @Composable
+private fun rememberMtkGlassBackdrop(): top.yukonga.miuix.kmp.blur.LayerBackdrop? {
+    // Miuix blur needs RenderEffect (API 31+) and RuntimeShader (API 33+).
+    // On older Android releases, keep the library's built-in non-blurred fallback.
+    val blurSupported = remember {
+        isRenderEffectSupported() && isRuntimeShaderSupported()
+    }
+    return if (blurSupported) {
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    } else {
+        null
+    }
+}
+
+@Composable
 private fun DeviceDashboard(
     state: State,
     token: String,
@@ -1017,6 +1045,7 @@ private fun DeviceDashboard(
     onSerialPortChange: (String) -> Unit,
     enabled: Boolean
 ) {
+    val haptic = LocalHapticFeedback.current
     val deviceDetected = state.device.chip.isNotBlank() || state.device.hwcode.isNotBlank()
     val deviceLabel = state.device.chip.ifBlank {
         if (state.device.hwcode.isNotBlank()) "MTK HW " + state.device.hwcode else "未识别"
@@ -1037,7 +1066,9 @@ private fun DeviceDashboard(
             ) {
                 MiuixCard(
                     modifier = Modifier.weight(0.92f).height(158.dp),
-                    insideMargin = PaddingValues(14.dp)
+                    insideMargin = PaddingValues(14.dp),
+                    pressFeedbackType = PressFeedbackType.Tilt,
+                    onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                 ) {
                     Column(
                         modifier = Modifier.fillMaxSize(),
@@ -1068,7 +1099,9 @@ private fun DeviceDashboard(
                 ) {
                     MiuixCard(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        pressFeedbackType = PressFeedbackType.Tilt,
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -1081,7 +1114,9 @@ private fun DeviceDashboard(
                     }
                     MiuixCard(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+                        pressFeedbackType = PressFeedbackType.Tilt,
+                        onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(

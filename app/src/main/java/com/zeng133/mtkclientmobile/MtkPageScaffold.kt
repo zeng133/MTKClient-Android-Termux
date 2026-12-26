@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold as MiuixScaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle as MiuixSmallTitle
 import top.yukonga.miuix.kmp.basic.Icon
@@ -90,6 +91,7 @@ internal fun MtkPageScaffold(
 internal fun MtkBottomNavigationBar(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
+    backdrop: LayerBackdrop?,
     modifier: Modifier = Modifier
 ) {
     val items = remember {
@@ -104,7 +106,7 @@ internal fun MtkBottomNavigationBar(
         items = items,
         selectedIndex = selectedIndex,
         onSelect = onSelect,
-        backdrop = null,
+        backdrop = backdrop,
         modifier = modifier,
         defaultWindowInsetsPadding = true
     )

@@ -53,6 +53,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card as MiuixCard
+import top.yukonga.miuix.kmp.basic.CardDefaults as MiuixCardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox as MiuixCheckbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider as MiuixHorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon as MiuixIcon
@@ -1067,6 +1068,10 @@ private fun DeviceDashboard(
                 MiuixCard(
                     modifier = Modifier.weight(0.92f).height(158.dp),
                     insideMargin = PaddingValues(14.dp),
+                    colors = MiuixCardDefaults.defaultColors(
+                        color = MiuixTheme.colorScheme.secondaryContainer,
+                        contentColor = MiuixTheme.colorScheme.onSecondaryContainer
+                    ),
                     pressFeedbackType = PressFeedbackType.Tilt,
                     onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                 ) {
@@ -1132,17 +1137,18 @@ private fun DeviceDashboard(
         }
 
         item {
-            MiuixSurface(
+            MiuixCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MiuixTheme.colorScheme.primary,
-                contentColor = MiuixTheme.colorScheme.onPrimary,
-                shadowElevation = 0.dp
+                cornerRadius = 20.dp,
+                insideMargin = PaddingValues(12.dp),
+                colors = MiuixCardDefaults.defaultColors(
+                    color = MiuixTheme.colorScheme.primaryContainer,
+                    contentColor = MiuixTheme.colorScheme.onPrimaryContainer
+                ),
+                pressFeedbackType = PressFeedbackType.Tilt,
+                onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1151,7 +1157,7 @@ private fun DeviceDashboard(
                         MiuixIcon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Device),
                             contentDescription = null,
-                            tint = MiuixTheme.colorScheme.onPrimary
+                            tint = MiuixTheme.colorScheme.onPrimaryContainer
                         )
                         Text("连接 / 添加设备", style = MiuixTheme.textStyles.subtitle)
                     }

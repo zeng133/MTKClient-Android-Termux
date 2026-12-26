@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -76,6 +79,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -547,8 +551,33 @@ private fun MtkApp() {
     val miuixThemeController = remember(themeMode) {
         ThemeController(selectedThemeMode)
     }
-    val scrollBehavior = key(page) { MiuixScrollBehavior() }
-    val isSubPage = page !in setOf(Page.DEVICE, Page.READ, Page.WRITE, Page.MORE)
+    val mainTabPages = remember { listOf(Page.DEVICE, Page.READ, Page.WRITE, Page.MORE) }
+    val isSubPage = page !in mainTabPages
+    val pagerPages = if (isSubPage) listOf(page) else mainTabPages
+    val pagerState = key(isSubPage) {
+        rememberPagerState(
+            initialPage = if (isSubPage) 0 else mainTabPages.indexOf(page).coerceAtLeast(0),
+            pageCount = { pagerPages.size }
+        )
+    }
+    val pageStateHolder = rememberSaveableStateHolder()
+
+    LaunchedEffect(page, isSubPage) {
+        if (!isSubPage) {
+            val targetIndex = mainTabPages.indexOf(page)
+            if (targetIndex >= 0 && pagerState.currentPage != targetIndex) {
+                pagerState.animateScrollToPage(targetIndex)
+            }
+        }
+    }
+
+    LaunchedEffect(pagerState.currentPage, isSubPage) {
+        if (!isSubPage) {
+            mainTabPages.getOrNull(pagerState.currentPage)?.let { targetPage ->
+                if (page != targetPage) page = targetPage
+            }
+        }
+    }
     val selectedTabIndex = when (page) {
         Page.DEVICE -> 0
         Page.READ -> 1
@@ -567,23 +596,34 @@ private fun MtkApp() {
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                MtkPageScaffold(
-                    title = page.title,
-                    scrollBehavior = scrollBehavior,
-                    onBack = if (isSubPage) ({ page = previousPage }) else null,
-                    onMore = if (page == Page.DEVICE || page == Page.READ || page == Page.WRITE) {
-                        { page = Page.MORE }
-                    } else {
-                        null
-                    }
-                ) { pageModifier ->
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = !isSubPage,
+                    key = { index -> pagerPages[index].name }
+                ) { pageIndex ->
+                    val activePage = pagerPages[pageIndex]
+                    pageStateHolder.SaveableStateProvider(activePage.name) {
+                        key(activePage) {
+                            val pageScrollBehavior = MiuixScrollBehavior()
+                            MtkPageScaffold(
+                                title = activePage.title,
+                                scrollBehavior = pageScrollBehavior,
+                                onBack = if (isSubPage) ({ page = previousPage }) else null,
+                                onMore = if (activePage == Page.DEVICE || activePage == Page.READ || activePage == Page.WRITE) {
+                                    { page = Page.MORE }
+                                } else {
+                                    null
+                                }
+                            ) { pageModifier ->
                     Column(
                         modifier = pageModifier
                             .padding(horizontal = 12.dp)
                             .padding(top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (state.running && page != Page.DEVICE) {
+                        if (state.running && activePage != Page.DEVICE) {
                             MiuixCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 insideMargin = PaddingValues(12.dp)
@@ -614,7 +654,7 @@ private fun MtkApp() {
                                 .weight(1f)
                                 .fillMaxWidth()
                         ) {
-                            when (page) {
+                            when (activePage) {
                                 Page.DEVICE -> DeviceDashboard(
                                     state = state,
                                     token = token,
@@ -827,6 +867,8 @@ private fun MtkApp() {
                                         prefs.edit().putBoolean("iot", it).apply()
                                     }
                                 )
+                            }
+                        }
                             }
                         }
                     }
@@ -1382,7 +1424,11 @@ private fun ReadPage(
             items(visibleParts, key = { it.name }) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    pressFeedbackType = PressFeedbackType.Sink,
+                    onClick = {
+                        onSelection(if (part.name in selected) selected - part.name else selected + part.name)
+                    }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1665,7 +1711,11 @@ private fun ErasePage(
             items(state.parts, key = { it.name }) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
-                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    pressFeedbackType = PressFeedbackType.Sink,
+                    onClick = {
+                        onSelection(if (part.name in selected) selected - part.name else selected + part.name)
+                    }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -93,6 +93,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Draw the app surface behind the Android navigation/gesture area.
+        // Disable Android 10+ contrast scrim so it does not appear as a separate black block.
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
         setContent { MtkApp() }
     }
 }
@@ -1065,14 +1071,16 @@ private fun DeviceDashboard(
                 // exact same total height and splits it into two equally tall cards.
                 val statusGap = 12.dp
                 val metricGap = 8.dp
-                val leftCardSize = (maxWidth - statusGap) * (0.92f / (0.92f + 1.18f))
+                // Equal columns put the divider exactly at the visual midpoint.
+                // The left card uses that column width as its height, keeping it square.
+                val leftCardSize = (maxWidth - statusGap) / 2
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(leftCardSize),
                     horizontalArrangement = Arrangement.spacedBy(statusGap)
                 ) {
                     MiuixCard(
-                        modifier = Modifier.weight(0.92f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         insideMargin = PaddingValues(14.dp),
                         colors = MiuixCardDefaults.defaultColors(
                             color = MiuixTheme.colorScheme.secondaryContainer,
@@ -1105,7 +1113,7 @@ private fun DeviceDashboard(
                     }
 
                     Column(
-                        modifier = Modifier.weight(1.18f).fillMaxHeight(),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(metricGap)
                     ) {
                         MiuixCard(

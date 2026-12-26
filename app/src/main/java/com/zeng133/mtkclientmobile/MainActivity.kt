@@ -563,7 +563,7 @@ private fun MtkApp() {
     MiuixTheme(controller = miuixThemeController) {
         MiuixScaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = MiuixTheme.colorScheme.background,
+            containerColor = MiuixTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {

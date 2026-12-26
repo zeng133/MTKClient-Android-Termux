@@ -42,7 +42,7 @@ internal fun MtkPageScaffold(
 ) {
     MiuixScaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = MiuixTheme.colorScheme.background,
+        containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             GlassTopAppBar(
                 title = title,

@@ -1062,7 +1062,7 @@ private fun DeviceDashboard(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1395,7 +1395,7 @@ private fun ReadPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1596,7 +1596,7 @@ private fun WritePage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1729,7 +1729,7 @@ private fun ErasePage(
     val allSelected = state.parts.isNotEmpty() && selected.size == state.parts.size
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1875,7 +1875,7 @@ private fun FlashToolsPage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2170,7 +2170,7 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2275,7 +2275,7 @@ private fun CommandPage(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2361,7 +2361,7 @@ private fun CommandPage(
 private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2447,7 +2447,7 @@ private fun MorePage(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {

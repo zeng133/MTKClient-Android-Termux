@@ -44,6 +44,7 @@ internal fun MtkPageScaffold(
     MiuixScaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MiuixTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             GlassTopAppBar(
                 title = title,
@@ -79,7 +80,6 @@ internal fun MtkPageScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(bottom = 84.dp)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             content(Modifier.fillMaxSize())

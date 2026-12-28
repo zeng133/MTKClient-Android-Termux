@@ -752,7 +752,7 @@ private fun MtkApp() {
                     Column(
                         modifier = pageModifier
                             .padding(horizontal = 12.dp)
-                            .padding(top = 8.dp),
+                            .padding(top = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (state.running && activePage != Page.DEVICE) {
@@ -804,11 +804,17 @@ private fun MtkApp() {
                                                 busy = true
                                                 try {
                                                     var health: JSONObject? = null
-                                                    repeat(20) {
+                                                    for (attempt in 0 until 20) {
                                                         health = runCatching {
                                                             withContext(Dispatchers.IO) { BridgeApi.health() }
                                                         }.getOrNull()
-                                                        if (health?.optBoolean("ok") == true) return@repeat
+                                                        val readyNow = health?.let {
+                                                            it.optBoolean("ok") &&
+                                                                it.optBoolean("mtk_dir_ready") &&
+                                                                it.optBoolean("python_ready") &&
+                                                                it.optBoolean("su_ready")
+                                                        } == true
+                                                        if (readyNow) break
                                                         delay(500)
                                                     }
                                                     val ready = health?.let {

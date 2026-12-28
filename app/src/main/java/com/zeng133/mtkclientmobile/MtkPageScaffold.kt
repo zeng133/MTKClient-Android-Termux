@@ -14,6 +14,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
@@ -57,6 +58,13 @@ internal fun MtkPageScaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             GlassTopAppBar(
+                modifier = Modifier.layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    val overlap = 4.dp.roundToPx().coerceAtMost(placeable.height)
+                    layout(placeable.width, placeable.height - overlap) {
+                        placeable.place(0, 0)
+                    }
+                },
                 title = title,
                 largeTitle = title,
                 expandable = true,

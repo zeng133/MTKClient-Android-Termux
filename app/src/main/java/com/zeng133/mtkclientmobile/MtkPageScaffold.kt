@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -29,6 +31,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal val LocalMtkOverscrollOffset = compositionLocalOf<((Float) -> Unit)?> { null }
 
 /**
  * Each destination owns its Miuix Scaffold and collapsing large-title app bar.
@@ -77,13 +81,20 @@ internal fun MtkPageScaffold(
             )
         }
     ) { innerPadding ->
+        val onOverscrollChanged = remember(scrollBehavior.state) {
+            { offset: Float -> scrollBehavior.state.overscrollOffset = offset }
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
-            content(Modifier.fillMaxSize())
+            CompositionLocalProvider(
+                LocalMtkOverscrollOffset provides onOverscrollChanged
+            ) {
+                content(Modifier.fillMaxSize())
+            }
         }
     }
 }

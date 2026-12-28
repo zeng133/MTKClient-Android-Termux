@@ -1072,6 +1072,8 @@ private fun DeviceDashboard(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -1409,6 +1411,8 @@ private fun ReadPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -1641,6 +1645,8 @@ private fun WritePage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -1774,6 +1780,8 @@ private fun ErasePage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -1927,6 +1935,8 @@ private fun FlashToolsPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -2229,6 +2239,8 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -2337,6 +2349,8 @@ private fun CommandPage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -2426,6 +2440,8 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
@@ -2515,6 +2531,8 @@ private fun MorePage(
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
+        ).then(
+            LocalMtkTopBarNestedScrollConnection.current?.let { Modifier.nestedScroll(it) } ?: Modifier
         ),
         overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),

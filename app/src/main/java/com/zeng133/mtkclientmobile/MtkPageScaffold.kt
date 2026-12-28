@@ -4,13 +4,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -33,6 +37,7 @@ import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val LocalMtkOverscrollOffset = compositionLocalOf<((Float) -> Unit)?> { null }
+internal val LocalMtkTopBarNestedScrollConnection = compositionLocalOf<NestedScrollConnection?> { null }
 
 /**
  * Each destination owns its Miuix Scaffold and collapsing large-title app bar.
@@ -58,6 +63,13 @@ internal fun MtkPageScaffold(
                 scrollBehavior = scrollBehavior,
                 backdrop = null,
                 progressiveBlur = false,
+                // TopAppBarLayout always applies systemBars top inset itself.
+                // Disable GlassTopAppBar's extra top inset to avoid counting it twice,
+                // while retaining horizontal cutout/navigation safety.
+                contentModifier = Modifier
+                    .windowInsetsPadding(WindowInsets.displayCutout.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal))
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal)),
+                defaultWindowInsetsPadding = false,
                 navigationIcon = {
                     if (onBack != null) {
                         GlassIconButton(onClick = onBack) {
@@ -88,10 +100,10 @@ internal fun MtkPageScaffold(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
         ) {
             CompositionLocalProvider(
-                LocalMtkOverscrollOffset provides onOverscrollChanged
+                LocalMtkOverscrollOffset provides onOverscrollChanged,
+                LocalMtkTopBarNestedScrollConnection provides scrollBehavior.nestedScrollConnection
             ) {
                 content(Modifier.fillMaxSize())
             }

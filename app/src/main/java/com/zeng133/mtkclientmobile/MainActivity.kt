@@ -88,6 +88,7 @@ import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -559,6 +560,12 @@ private fun MtkApp() {
         }
     }
 
+    LaunchedEffect(state.parts) {
+        val validPartitionNames = state.parts.mapTo(mutableSetOf()) { it.name }
+        selectedRead = selectedRead.intersect(validPartitionNames)
+        selectedErase = selectedErase.intersect(validPartitionNames)
+    }
+
     val selectedThemeMode = runCatching {
         ColorSchemeMode.valueOf(themeMode)
     }.getOrDefault(ColorSchemeMode.System)
@@ -771,7 +778,8 @@ private fun MtkApp() {
                                     { dumpGpt = it },
                                     enabled = token.isNotBlank() && !state.running && !busy,
                                     readSelected = {
-                                        val commands = selectedRead.sorted()
+                                        val currentNames = state.parts.map { it.name }.toSet()
+                                        val commands = selectedRead.intersect(currentNames).sorted()
                                             .map { readPartition(it) }
                                             .toMutableList()
                                         if (dumpGpt) commands += "gpt " + quoteArg(state.backupDir)
@@ -807,7 +815,8 @@ private fun MtkApp() {
                                     { selectedErase = it },
                                     enabled = token.isNotBlank() && !state.running && !busy,
                                     eraseSelected = {
-                                        beginCommands("擦除所选分区", selectedErase.sorted().map { "e " + it })
+                                        val currentNames = state.parts.map { it.name }.toSet()
+                                        beginCommands("擦除所选分区", selectedErase.intersect(currentNames).sorted().map { "e " + it })
                                     },
                                     eraseArea = { area ->
                                         val command = when (area) {
@@ -1061,7 +1070,10 @@ private fun DeviceDashboard(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1392,9 +1404,13 @@ private fun ReadPage(
         }
     }
     val visibleAllSelected = visibleParts.isNotEmpty() && visibleParts.all { it.name in selected }
+    val selectedPartCount = state.parts.count { it.name in selected }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1431,7 +1447,7 @@ private fun ReadPage(
                             style = MiuixTheme.textStyles.body2
                         )
                         Text(
-                            selected.size.toString() + " / " + state.parts.size,
+                            selectedPartCount.toString() + " / " + state.parts.size,
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
@@ -1462,12 +1478,12 @@ private fun ReadPage(
 
         item {
             MiuixButton(
-                enabled = enabled && selected.isNotEmpty(),
+                enabled = enabled && selectedPartCount > 0,
                 onClick = readSelected,
                 modifier = Modifier.fillMaxWidth(),
                 colors = MiuixButtonDefaults.buttonColorsPrimary()
             ) {
-                Text("读取已选分区（" + selected.size + "）")
+                Text("读取已选分区（" + selectedPartCount + "）")
             }
         }
 
@@ -1575,6 +1591,34 @@ private fun ReadPage(
 }
 
 @Composable
+private fun MtkImportedFilePicker(
+    title: String,
+    uploadedFiles: List<RemoteFile>,
+    selectedPath: String,
+    onSelectPath: (String) -> Unit
+) {
+    if (uploadedFiles.isEmpty()) {
+        Text(
+            "Termux 中暂无已导入文件，请先从手机选择镜像。",
+            style = MiuixTheme.textStyles.footnote2,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+        )
+    } else {
+        val selectedIndex = uploadedFiles.indexOfFirst { it.path == selectedPath }
+        OverlayDropdownPreference(
+            title = title,
+            summary = uploadedFiles.getOrNull(selectedIndex)?.name ?: "选择 Termux 中已导入的镜像",
+            items = uploadedFiles.map { it.name },
+            selectedIndex = selectedIndex.coerceAtLeast(0),
+            showValue = false,
+            onSelectedIndexChange = { index ->
+                uploadedFiles.getOrNull(index)?.let { onSelectPath(it.path) }
+            }
+        )
+    }
+}
+
+@Composable
 private fun WritePage(
     state: State,
     writeFiles: Map<String, String>,
@@ -1595,7 +1639,10 @@ private fun WritePage(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1700,15 +1747,11 @@ private fun WritePage(
                         ) {
                             Text("从手机选择镜像", style = MiuixTheme.textStyles.body2)
                         }
-                        OverlayDropdownPreference(
+                        MtkImportedFilePicker(
                             title = "从已导入文件选择",
-                            summary = if (selectedUpload >= 0) uploadedFiles[selectedUpload].name else "选择 Termux 中已导入的镜像",
-                            items = uploadedFiles.map { it.name },
-                            selectedIndex = selectedUpload.coerceAtLeast(0),
-                            showValue = false,
-                            onSelectedIndexChange = { index ->
-                                uploadedFiles.getOrNull(index)?.let { onPathChange(part.name, it.path) }
-                            }
+                            uploadedFiles = uploadedFiles,
+                            selectedPath = selectedPath,
+                            onSelectPath = { onPathChange(part.name, it) }
                         )
                     }
                 }
@@ -1726,9 +1769,13 @@ private fun ErasePage(
     eraseSelected: () -> Unit,
     eraseArea: (String) -> Unit
 ) {
-    val allSelected = state.parts.isNotEmpty() && selected.size == state.parts.size
+    val selectedPartCount = state.parts.count { it.name in selected }
+    val allSelected = state.parts.isNotEmpty() && selectedPartCount == state.parts.size
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1753,13 +1800,13 @@ private fun ErasePage(
                         )
                         Text("全选分区", modifier = Modifier.weight(1f), style = MiuixTheme.textStyles.body2)
                         Text(
-                            "已选 " + selected.size + " 项",
+                            "已选 " + selectedPartCount + " 项",
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
                     MiuixButton(
-                        enabled = enabled && selected.isNotEmpty(),
+                        enabled = enabled && selectedPartCount > 0,
                         onClick = eraseSelected,
                         modifier = Modifier.fillMaxWidth(),
                         colors = MiuixButtonDefaults.buttonColors(
@@ -1873,8 +1920,15 @@ private fun FlashToolsPage(
     var eraseStartSector by remember { mutableStateOf("0x0") }
     var eraseSectorCount by remember { mutableStateOf("1") }
 
+    val readRangeValid = isValidNonNegativeRange(readOffsetValue, readLengthValue)
+    val writeRangeValid = isValidNonNegativeRange(writeOffsetValue, writeLengthValue)
+    val eraseRangeValid = isValidPositiveCountRange(eraseStartSector, eraseSectorCount)
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -1943,16 +1997,11 @@ private fun FlashToolsPage(
                         ) {
                             Text("从手机选择镜像", style = MiuixTheme.textStyles.body2)
                         }
-                        val selectedUpload = uploadedFiles.indexOfFirst { it.path == writeFiles["__flash_" + area] }
-                        OverlayDropdownPreference(
+                        MtkImportedFilePicker(
                             title = "从已导入文件选择",
-                            summary = if (selectedUpload >= 0) uploadedFiles[selectedUpload].name else "选择 Termux 中已导入的镜像",
-                            items = uploadedFiles.map { it.name },
-                            selectedIndex = selectedUpload.coerceAtLeast(0),
-                            showValue = false,
-                            onSelectedIndexChange = { index ->
-                                uploadedFiles.getOrNull(index)?.let { updateFile("__flash_" + area, it.path) }
-                            }
+                            uploadedFiles = uploadedFiles,
+                            selectedPath = writeFiles["__flash_" + area].orEmpty(),
+                            onSelectPath = { updateFile("__flash_" + area, it) }
                         )
                         MiuixButton(
                             enabled = enabled && !writeFiles["__flash_" + area].isNullOrBlank(),
@@ -2065,8 +2114,11 @@ private fun FlashToolsPage(
                         singleLine = true,
                         label = "读取长度（字节）"
                     )
+                    if (readOffsetValue.isNotBlank() && readLengthValue.isNotBlank() && !readRangeValid) {
+                        Text("偏移和长度必须是非负整数，长度必须大于 0，支持十进制或 0x 十六进制。", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+                    }
                     MiuixButton(
-                        enabled = enabled && readOffsetValue.isNotBlank() && readLengthValue.isNotBlank(),
+                        enabled = enabled && readRangeValid,
                         onClick = { runReadOffset(readOffsetValue, readLengthValue, offsetArea) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -2103,9 +2155,12 @@ private fun FlashToolsPage(
                     ) {
                         Text("从手机选择镜像", style = MiuixTheme.textStyles.body2)
                     }
+                    if (writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank() && !writeRangeValid) {
+                        Text("偏移和长度格式无效，长度必须大于 0。", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+                    }
                     MiuixButton(
                         enabled = enabled && !writeFiles["__flash_offset"].isNullOrBlank() &&
-                            writeOffsetValue.isNotBlank() && writeLengthValue.isNotBlank(),
+                            writeRangeValid,
                         onClick = {
                             runWriteOffset(
                                 writeOffsetValue,
@@ -2136,8 +2191,11 @@ private fun FlashToolsPage(
                         singleLine = true,
                         label = "扇区数量"
                     )
+                    if (eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank() && !eraseRangeValid) {
+                        Text("起始扇区必须是非负整数，扇区数量必须大于 0。", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.error)
+                    }
                     MiuixButton(
-                        enabled = enabled && eraseStartSector.isNotBlank() && eraseSectorCount.isNotBlank(),
+                        enabled = enabled && eraseRangeValid,
                         onClick = { runEraseOffset(eraseStartSector, eraseSectorCount, offsetArea) },
                         modifier = Modifier.fillMaxWidth(),
                         colors = MiuixButtonDefaults.buttonColors(
@@ -2169,7 +2227,10 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2274,7 +2335,10 @@ private fun CommandPage(
     run: () -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2360,7 +2424,10 @@ private fun CommandPage(
 @Composable
 private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2446,7 +2513,10 @@ private fun MorePage(
     val selectedThemeIndex = themeValues.indexOf(themeMode).coerceAtLeast(0)
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().overScrollVertical(
+            onOffsetChanged = LocalMtkOverscrollOffset.current
+        ),
+        overscrollEffect = null,
         contentPadding = PaddingValues(top = 4.dp, bottom = 100.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2538,6 +2608,32 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
 }
 
 private fun quoteArg(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+
+private fun parseNonNegativeInteger(value: String): Long? {
+    val raw = value.trim()
+    if (raw.isEmpty()) return null
+    val isHex = raw.startsWith("0x", ignoreCase = true)
+    val digits = if (isHex) raw.drop(2) else raw
+    if (digits.isEmpty()) return null
+    if (isHex) {
+        if (digits.any { it.digitToIntOrNull(16) == null }) return null
+        return digits.toLongOrNull(16)
+    }
+    if (digits.any { !it.isDigit() }) return null
+    return digits.toLongOrNull()
+}
+
+private fun isValidNonNegativeRange(offset: String, length: String): Boolean {
+    val start = parseNonNegativeInteger(offset) ?: return false
+    val size = parseNonNegativeInteger(length) ?: return false
+    return size > 0 && start <= Long.MAX_VALUE - (size - 1)
+}
+
+private fun isValidPositiveCountRange(startValue: String, countValue: String): Boolean {
+    val start = parseNonNegativeInteger(startValue) ?: return false
+    val count = parseNonNegativeInteger(countValue) ?: return false
+    return count > 0 && start <= Long.MAX_VALUE - (count - 1)
+}
 
 private fun commandRisky(line: String): Boolean {
     val args = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }

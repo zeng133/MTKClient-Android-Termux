@@ -188,10 +188,12 @@ def add_log(line: str) -> None:
             device_info["hwcode"] = match.group(1).lower()
 
         match = re.search(
-            r"(?:Device is in\s+)?\b(BROM|Preloader|DA)(?:[\s-]+Mode)?\b",
+            r"\bDevice is in\s+(BROM|Preloader|DA)[\s-]+Mode\b",
             clean,
             re.IGNORECASE,
         )
+        if match is None:
+            match = re.search(r"\b(?:device )?mode\s*[:=]\s*(BROM|Preloader|DA)\b", clean, re.IGNORECASE)
         if match:
             mode = match.group(1)
             display_mode = "BROM" if mode.lower() == "brom" else mode.title()
@@ -673,6 +675,15 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
         if job.get("running"):
             raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
         logs.clear()
+        is_gpt_read = any(
+            find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"
+            for argv in commands
+        )
+        if is_gpt_read:
+            for key in device_info:
+                device_info[key] = ""
+            partitions.clear()
+            PARTITIONS_FILE.write_text("[]", encoding="utf-8")
         cancel_requested = False
         job = {
             "kind": kind, "running": True, "exit_code": None,

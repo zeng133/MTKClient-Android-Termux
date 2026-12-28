@@ -752,7 +752,7 @@ private fun MtkApp() {
                     Column(
                         modifier = pageModifier
                             .padding(horizontal = 12.dp)
-                            .padding(top = 4.dp),
+                            .padding(top = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         if (state.running && activePage != Page.DEVICE) {

@@ -85,7 +85,7 @@ def resolve_backup_directory(value: str) -> Path:
     if not isinstance(value, str) or not value.strip():
         raise ValueError("备份目录不能为空")
     raw = value.strip()
-    if "\\x00" in raw or "\\n" in raw or "\\r" in raw:
+    if "\x00" in raw or "\n" in raw or "\r" in raw:
         raise ValueError("备份目录包含无效字符")
     if raw.startswith("$HOME/"):
         raw = str(HOME / raw[6:])
@@ -111,7 +111,7 @@ def set_backup_directory(value: str) -> Path:
     global BACKUP_DIR
     resolved = resolve_backup_directory(value)
     temp = BACKUP_DIR_CONFIG.with_suffix(".tmp")
-    temp.write_text(str(resolved) + "\\n", encoding="utf-8")
+    temp.write_text(str(resolved) + "\n", encoding="utf-8")
     os.replace(temp, BACKUP_DIR_CONFIG)
     BACKUP_DIR = resolved
     add_log("[GUI] 备份保存目录已设置为：" + str(BACKUP_DIR))
@@ -155,11 +155,11 @@ if PARTITIONS_FILE.exists():
         partitions = []
 
 
-ANSI_ESCAPE_RE = re.compile(r"\\x1b\\[[0-?]*[ -/]*[@-~]")
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def add_log(line: str) -> None:
-    line = line.rstrip("\\r\\n")
+    line = line.rstrip("\r\n")
     if not line:
         return
     clean = ANSI_ESCAPE_RE.sub("", line)
@@ -170,17 +170,17 @@ def add_log(line: str) -> None:
 
         # Device details are parsed from the actual upstream CLI output.
         match = re.search(
-            r"\\b(?:CPU|SoC|Chip(?:set)?)\\s*[:=]\\s*([^\\r\\n]+)",
+            r"\b(?:CPU|SoC|Chip(?:set)?)\s*[:=]\s*([^\r\n]+)",
             clean,
             re.IGNORECASE,
         )
         if match:
             chip = match.group(1).strip().strip("[]")
-            chip = re.sub(r"\\s{2,}.*$", "", chip)
+            chip = re.sub(r"\s{2,}.*$", "", chip)
             device_info["chip"] = chip[:96]
 
         match = re.search(
-            r"\\bHW\\s*code\\s*[:=]\\s*(0x[0-9a-fA-F]+)",
+            r"\bHW\s*code\s*[:=]\s*(0x[0-9a-fA-F]+)",
             clean,
             re.IGNORECASE,
         )
@@ -188,7 +188,7 @@ def add_log(line: str) -> None:
             device_info["hwcode"] = match.group(1).lower()
 
         match = re.search(
-            r"(?:Device is in\\s+)?\\b(BROM|Preloader|DA)(?:[\\s-]+Mode)?\\b",
+            r"(?:Device is in\s+)?\b(BROM|Preloader|DA)(?:[\s-]+Mode)?\b",
             clean,
             re.IGNORECASE,
         )
@@ -223,7 +223,7 @@ def add_log(line: str) -> None:
 
         # Original MTKClient progress bars report a percentage in stdout.
         if "progress:" in lower:
-            match = re.search(r"([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%", clean)
+            match = re.search(r"([0-9]{1,3}(?:\.[0-9]+)?)\s*%", clean)
             if match:
                 percent = max(0.0, min(100.0, float(match.group(1))))
                 step = max(1, int(job.get("step", 1)))
@@ -237,7 +237,7 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     clean = ANSI_ESCAPE_RE.sub("", line).strip()
     # Upstream GPT output: name: Offset 0x..., Length 0x..., Flags ...
     match = re.match(
-        r"^([^:\\s]{1,128}):\\s*Offset\\s+(0[xX][0-9a-fA-F]+),\\s*Length\\s+(0[xX][0-9a-fA-F]+)",
+        r"^([^:\s]{1,128}):\s*Offset\s+(0[xX][0-9a-fA-F]+),\s*Length\s+(0[xX][0-9a-fA-F]+)",
         clean,
         re.IGNORECASE,
     )

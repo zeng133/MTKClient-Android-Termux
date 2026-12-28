@@ -2638,10 +2638,26 @@ private fun isValidPositiveCountRange(startValue: String, countValue: String): B
 private fun commandRisky(line: String): Boolean {
     val args = line.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     if (args.isEmpty()) return false
-    if (args.firstOrNull() in setOf("stage2", "stage2.py")) {
-        return args.getOrNull(1) in setOf("memwrite", "reboot", "seccfg")
+
+    // Recognize direct calls and interpreter-wrapped calls such as:
+    //   stage2 memwrite ...
+    //   python3 -u /path/to/stage2.py memwrite ...
+    //   python /path/to/mtk.py w ...
+    fun scriptName(value: String): String =
+        value.substringAfterLast('/').trim('"', '\'').lowercase(Locale.ROOT)
+
+    val stage2Index = args.indexOfFirst { scriptName(it) == "stage2.py" || scriptName(it) == "stage2" }
+    if (args.firstOrNull() == "stage2" || stage2Index >= 0) {
+        val commandIndex = if (stage2Index >= 0) stage2Index + 1 else 1
+        return args.getOrNull(commandIndex) in setOf("memwrite", "reboot", "seccfg")
     }
-    val parts = if (args.firstOrNull() in setOf("python", "python3") && args.size > 1) args.drop(2) else args
+
+    val mtkScriptIndex = args.indexOfFirst { scriptName(it) == "mtk.py" }
+    val parts = when {
+        mtkScriptIndex >= 0 -> args.drop(mtkScriptIndex + 1)
+        args.firstOrNull() in setOf("python", "python3") && args.size > 1 -> args.drop(2)
+        else -> args
+    }
     val commands = setOf(
         "printgpt", "gpt", "r", "rl", "rf", "rs", "ro", "w", "wf", "wl", "wo",
         "e", "es", "ess", "footer", "fs", "reset", "meta", "meta2", "dumpbrom",

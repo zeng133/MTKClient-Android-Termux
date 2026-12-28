@@ -27,7 +27,7 @@ class CommandParserTests(unittest.TestCase):
 
     def test_parse_gpt_partition_line_with_ansi_color(self) -> None:
         parsed = backend.parse_partition_line(
-            "\\x1b[32muserdata: Offset 0x500000, Length 0x1000000, Flags 0x0\\x1b[0m"
+            "\033[32muserdata: Offset 0x500000, Length 0x1000000, Flags 0x0\033[0m"
         )
         self.assertIsNotNone(parsed)
         self.assertEqual(parsed["name"], "userdata")

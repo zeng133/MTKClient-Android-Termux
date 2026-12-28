@@ -124,6 +124,7 @@ private data class State(
     val progress: Int = 0,
     val currentProgress: Int = 0,
     val progressText: String = "",
+    val error: String = "",
     val device: DeviceInfo = DeviceInfo(),
     val parts: List<Part> = emptyList(),
     val logs: List<String> = emptyList(),
@@ -197,6 +198,7 @@ private object BridgeApi {
             progress = job.optInt("progress"),
             currentProgress = job.optInt("current_progress"),
             progressText = job.optString("progress_text"),
+            error = job.optString("error"),
             device = device,
             parts = parts,
             logs = logs,
@@ -206,7 +208,33 @@ private object BridgeApi {
         )
     }
 
-    fun connect(token: String) = request("/api/connect", token, "POST", JSONObject())
+    fun health(): JSONObject {
+        val connection = URL(BASE + "/health").openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 1200
+            connection.readTimeout = 1200
+            connection.setRequestProperty("Accept", "application/json")
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val result = JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+            if (code !in 200..299) error(result.optString("error", "HTTP " + code))
+            return result
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    fun setBackupDirectory(token: String, path: String): String {
+        val result = request(
+            "/api/backup-dir",
+            token,
+            "POST",
+            JSONObject().put("path", path)
+        )
+        return result.optString("backup_dir")
+    }
+
     fun stop(token: String) = request("/api/stop", token, "POST", JSONObject())
     fun runGui(token: String, label: String, commands: List<String>, confirmation: String) =
         request("/api/gui/run", token, "POST",
@@ -257,7 +285,22 @@ private object BridgeApi {
 
 private object TermuxCommand {
     fun start(context: Context) {
-        val command = "bash \"\$HOME/mtkclient-gui/start_backend.sh\" >/dev/null 2>&1"
+        try {
+            context.packageManager.getPackageInfo("com.termux", 0)
+        } catch (_: Exception) {
+            error("未安装 Termux。请先安装并初始化 Termux。")
+        }
+
+        if (context.checkSelfPermission("com.termux.permission.RUN_COMMAND") !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            error(
+                "尚未授予 Termux 外部命令权限。请在 Android 设置 → 应用 → MTKClient Mobile → 权限中，" +
+                    "允许“运行 Termux 命令”；并在 Termux 的 ~/.termux/termux.properties 中设置 allow-external-apps=true。"
+            )
+        }
+
+        val command = "bash \"\$HOME/mtkclient-gui/start_backend.sh\""
         val intent = Intent("com.termux.RUN_COMMAND").apply {
             setClassName("com.termux", "com.termux.app.RunCommandService")
             putExtra("com.termux.RUN_COMMAND_PATH", "/data/data/com.termux/files/usr/bin/bash")
@@ -266,7 +309,16 @@ private object TermuxCommand {
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
         }
-        context.startService(intent)
+        try {
+            context.startService(intent)
+        } catch (e: SecurityException) {
+            error(
+                "Termux 拒绝了外部命令。请确认已在 Termux 中设置 allow-external-apps=true，" +
+                    "并授予本应用 RUN_COMMAND 权限。详情：" + (e.message ?: "权限不足")
+            )
+        } catch (e: Exception) {
+            error("无法调用 Termux RunCommandService：" + (e.message ?: e.javaClass.simpleName))
+        }
     }
 }
 
@@ -542,19 +594,46 @@ private fun MtkApp() {
     }
 
     LaunchedEffect(token) {
-        if (token.isBlank()) return@LaunchedEffect
         while (true) {
             try {
-                state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
-                backendOnline = true
-                message = when {
-                    state.running && state.stopRequested -> "正在停止：" + state.kind
-                    state.running -> "任务运行中：" + state.kind
-                    else -> "后端在线"
+                val health = withContext(Dispatchers.IO) { BridgeApi.health() }
+                val serviceReady = health.optBoolean("ok") &&
+                    health.optBoolean("mtk_dir_ready") &&
+                    health.optBoolean("python_ready") &&
+                    health.optBoolean("su_ready")
+                if (!serviceReady) {
+                    backendOnline = false
+                    val missing = buildList {
+                        if (!health.optBoolean("mtk_dir_ready")) add("~/mtkclient")
+                        if (!health.optBoolean("python_ready")) add("~/mtk-venv/bin/python")
+                        if (!health.optBoolean("su_ready")) add("/system/bin/su")
+                    }.joinToString("、")
+                    message = "后端服务已启动，但环境不完整：" + missing
+                } else if (token.isBlank()) {
+                    backendOnline = true
+                    message = "后端在线，请填写 Termux 访问令牌。"
+                } else {
+                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    backendOnline = true
+                    message = when {
+                        state.running && state.stopRequested -> "正在停止：" + state.kind
+                        state.running -> "任务运行中：" + state.kind
+                        state.error.isNotBlank() -> "上次任务失败：" + state.error
+                        else -> "后端在线"
+                    }
                 }
-            } catch (_: Exception) {
-                backendOnline = false
-                message = "后端未连接，请启动 Termux 后端并检查令牌。"
+            } catch (e: Exception) {
+                val healthAvailable = runCatching {
+                    withContext(Dispatchers.IO) { BridgeApi.health().optBoolean("ok") }
+                }.getOrDefault(false)
+                backendOnline = healthAvailable
+                message = when {
+                    !healthAvailable -> "后端未连接。请启动 Termux 后端并检查 RUN_COMMAND 权限。"
+                    token.isBlank() -> "后端在线，请填写访问令牌。"
+                    e.message?.contains("令牌无效", ignoreCase = true) == true ->
+                        "后端在线，但访问令牌无效。请从 Termux 的 ~/.config/mtkclient-gui/token 重新复制。"
+                    else -> "连接后端失败：" + (e.message ?: "未知错误")
+                }
             }
             delay(1500)
         }
@@ -720,9 +799,43 @@ private fun MtkApp() {
                                     onStartBackend = {
                                         try {
                                             TermuxCommand.start(context)
-                                            message = "已请求启动 Termux 后端。"
+                                            message = "已请求启动 Termux，正在检查后端健康状态…"
+                                            scope.launch {
+                                                busy = true
+                                                try {
+                                                    var health: JSONObject? = null
+                                                    repeat(20) {
+                                                        health = runCatching {
+                                                            withContext(Dispatchers.IO) { BridgeApi.health() }
+                                                        }.getOrNull()
+                                                        if (health?.optBoolean("ok") == true) return@repeat
+                                                        delay(500)
+                                                    }
+                                                    val ready = health?.let {
+                                                        it.optBoolean("ok") &&
+                                                            it.optBoolean("mtk_dir_ready") &&
+                                                            it.optBoolean("python_ready") &&
+                                                            it.optBoolean("su_ready")
+                                                    } == true
+                                                    if (!ready) {
+                                                        val logHint = "请查看 Termux 的 ~/mtkclient-gui/backend.log"
+                                                        error("后端未通过健康检查。$logHint")
+                                                    }
+                                                    backendOnline = true
+                                                    if (token.isBlank()) {
+                                                        message = "后端启动成功，请填写 Termux 访问令牌。"
+                                                    } else {
+                                                        state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                                        message = "Termux 后端已启动并通过健康检查。"
+                                                    }
+                                                } catch (e: Exception) {
+                                                    message = "后端启动/连接失败：" + (e.message ?: "未知错误")
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
                                         } catch (e: Exception) {
-                                            message = "启动失败：" + e.message
+                                            message = "启动失败：" + (e.message ?: "未知错误")
                                         }
                                     },
                                     onTestConnection = {
@@ -744,9 +857,14 @@ private fun MtkApp() {
                                             busy = true
                                             try {
                                                 withContext(Dispatchers.IO) {
-                                                    BridgeApi.connect(token.trim())
+                                                    BridgeApi.runGui(
+                                                        token.trim(),
+                                                        "连接设备 / 读取 GPT",
+                                                        listOf(decorate("printgpt")),
+                                                        ""
+                                                    )
                                                 }
-                                                message = "正在读取设备 GPT，请连接并触发 Preloader。"
+                                                message = "已提交 GPT 读取任务，等待设备进入 BROM / Preloader 并解析分区表。"
                                             } catch (e: Exception) {
                                                 message = "读取 GPT 失败：" + e.message
                                             } finally {
@@ -920,7 +1038,25 @@ private fun MtkApp() {
                                     onIotChange = {
                                         iot = it
                                         prefs.edit().putBoolean("iot", it).apply()
-                                    }
+                                    },
+                                    backupDir = state.backupDir,
+                                    onSaveBackupDir = { directory ->
+                                        scope.launch {
+                                            busy = true
+                                            try {
+                                                val savedPath = withContext(Dispatchers.IO) {
+                                                    BridgeApi.setBackupDirectory(token.trim(), directory)
+                                                }
+                                                state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                                message = "备份保存目录已更新：" + savedPath
+                                            } catch (e: Exception) {
+                                                message = "保存目录失败：" + (e.message ?: "未知错误")
+                                            } finally {
+                                                busy = false
+                                            }
+                                        }
+                                    },
+                                    backupDirEnabled = token.isNotBlank() && backendOnline && !state.running && !busy
                                 )
                             }
                         }
@@ -1061,12 +1197,15 @@ private fun DeviceDashboard(
     enabled: Boolean
 ) {
     val haptic = LocalHapticFeedback.current
-    val deviceDetected = state.device.chip.isNotBlank() || state.device.hwcode.isNotBlank()
     val deviceLabel = state.device.chip.ifBlank {
-        if (state.device.hwcode.isNotBlank()) "MTK HW " + state.device.hwcode else "未识别"
+        state.device.hwcode.takeIf { it.isNotBlank() }?.let { "MTK HW " + it } ?: "尚未识别"
     }
-    val stageLabel = state.device.stage.ifBlank {
-        if (backendOnline) "等待 BROM / Preloader" else "等待后端启动"
+    val stageLabel = when {
+        state.device.stage.isNotBlank() -> state.device.stage
+        state.device.mode.isNotBlank() -> state.device.mode
+        !backendOnline -> "后端未连接"
+        state.running -> "正在检测设备"
+        else -> "等待设备连接"
     }
 
     LazyColumn(
@@ -1342,7 +1481,7 @@ private fun DeviceDashboard(
                     Text(
                         message,
                         style = MiuixTheme.textStyles.body2,
-                        color = if (message.contains("失败")) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
+                        color = if (message.contains("失败") || message.contains("无效") || message.contains("未连接")) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurface
                     )
                     Text(
                         "备份目录：" + state.backupDir,
@@ -1500,9 +1639,12 @@ private fun ReadPage(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("尚未读取 GPT", style = MiuixTheme.textStyles.subtitle)
                         Text(
-                            "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。",
+                            when {
+                                state.error.isNotBlank() -> state.error
+                                else -> "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。"
+                            },
                             style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = if (state.error.isNotBlank()) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
                 }
@@ -2522,8 +2664,12 @@ private fun MorePage(
     themeMode: String,
     onThemeModeChange: (String) -> Unit,
     iot: Boolean,
-    onIotChange: (Boolean) -> Unit
+    onIotChange: (Boolean) -> Unit,
+    backupDir: String,
+    onSaveBackupDir: (String) -> Unit,
+    backupDirEnabled: Boolean
 ) {
+    var backupDirDraft by remember(backupDir) { mutableStateOf(backupDir) }
     val themeOptions = listOf("跟随系统", "浅色", "深色")
     val themeValues = listOf("System", "Light", "Dark")
     val selectedThemeIndex = themeValues.indexOf(themeMode).coerceAtLeast(0)
@@ -2553,6 +2699,40 @@ private fun MorePage(
                         themeValues.getOrNull(index)?.let(onThemeModeChange)
                     }
                 )
+            }
+        }
+        item {
+            MtkSectionTitle("备份保存目录")
+            MiuixCard(
+                modifier = Modifier.fillMaxWidth(),
+                insideMargin = PaddingValues(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(
+                        "设置 Termux 中读取备份、GPT 导出和密钥参数的保存位置。",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    MiuixTextField(
+                        value = backupDirDraft,
+                        onValueChange = { backupDirDraft = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = "Termux 保存目录"
+                    )
+                    Text(
+                        "例如 ~/mtk-backup 或 ~/Backups/MTKClient。目录必须位于 Termux HOME 内。",
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                    )
+                    MiuixButton(
+                        enabled = backupDirEnabled && backupDirDraft.isNotBlank(),
+                        onClick = { onSaveBackupDir(backupDirDraft.trim()) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("保存目录")
+                    }
+                }
             }
         }
         item {

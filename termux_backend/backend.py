@@ -21,8 +21,10 @@ from typing import Any
 HOME = Path.home()
 MTK_DIR = HOME / "mtkclient"
 PYTHON = HOME / "mtk-venv" / "bin" / "python"
-BACKUP_DIR = HOME / "mtk-backup"
 APP_DIR = HOME / ".config" / "mtkclient-gui"
+DEFAULT_BACKUP_DIR = HOME / "mtk-backup"
+BACKUP_DIR_CONFIG = APP_DIR / "backup_dir.txt"
+BACKUP_DIR = DEFAULT_BACKUP_DIR
 INBOX_DIR = APP_DIR / "inbox"
 TOKEN_FILE = APP_DIR / "token"
 PARTITIONS_FILE = APP_DIR / "partitions.json"
@@ -75,8 +77,52 @@ COMMANDS_SCHEMA = [
 ]
 
 APP_DIR.mkdir(parents=True, exist_ok=True)
-BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 INBOX_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def resolve_backup_directory(value: str) -> Path:
+    """Resolve a user-selected directory, restricted to the Termux HOME tree."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("备份目录不能为空")
+    raw = value.strip()
+    if "\\x00" in raw or "\\n" in raw or "\\r" in raw:
+        raise ValueError("备份目录包含无效字符")
+    if raw.startswith("$HOME/"):
+        raw = str(HOME / raw[6:])
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        candidate = HOME / candidate
+    resolved = candidate.resolve()
+    if resolved == HOME or HOME not in resolved.parents:
+        raise ValueError("为了保护系统文件，自定义目录必须位于 Termux HOME 目录内")
+    resolved.mkdir(parents=True, exist_ok=True)
+    if not resolved.is_dir():
+        raise ValueError("指定路径不是目录")
+    probe = resolved / (".mtkclient-write-test-" + secrets.token_hex(6))
+    try:
+        probe.write_bytes(b"ok")
+        probe.unlink()
+    except OSError as exc:
+        raise ValueError("备份目录不可写：" + str(exc))
+    return resolved
+
+
+def set_backup_directory(value: str) -> Path:
+    global BACKUP_DIR
+    resolved = resolve_backup_directory(value)
+    temp = BACKUP_DIR_CONFIG.with_suffix(".tmp")
+    temp.write_text(str(resolved) + "\\n", encoding="utf-8")
+    os.replace(temp, BACKUP_DIR_CONFIG)
+    BACKUP_DIR = resolved
+    add_log("[GUI] 备份保存目录已设置为：" + str(BACKUP_DIR))
+    return BACKUP_DIR
+
+
+try:
+    configured_backup_dir = BACKUP_DIR_CONFIG.read_text(encoding="utf-8").strip()
+    BACKUP_DIR = resolve_backup_directory(configured_backup_dir or str(DEFAULT_BACKUP_DIR))
+except (OSError, ValueError):
+    BACKUP_DIR = resolve_backup_directory(str(DEFAULT_BACKUP_DIR))
 if not TOKEN_FILE.exists():
     TOKEN_FILE.write_text(secrets.token_urlsafe(32) + "\n", encoding="utf-8")
     try:
@@ -109,58 +155,108 @@ if PARTITIONS_FILE.exists():
         partitions = []
 
 
+ANSI_ESCAPE_RE = re.compile(r"\\x1b\\[[0-?]*[ -/]*[@-~]")
+
+
 def add_log(line: str) -> None:
-    line = line.rstrip("\r\n")
+    line = line.rstrip("\\r\\n")
     if not line:
         return
+    clean = ANSI_ESCAPE_RE.sub("", line)
     with lock:
-        logs.append(line)
+        logs.append(clean)
         if len(logs) > 1600:
             del logs[:len(logs) - 1600]
 
-        # Device details are derived only from actual MTKClient output.
-        match = re.search(r"\bCPU\s*:\s*([^\r\n]+)", line, re.IGNORECASE)
+        # Device details are parsed from the actual upstream CLI output.
+        match = re.search(
+            r"\\b(?:CPU|SoC|Chip(?:set)?)\\s*[:=]\\s*([^\\r\\n]+)",
+            clean,
+            re.IGNORECASE,
+        )
         if match:
-            device_info["chip"] = match.group(1).strip()
-        match = re.search(r"\bHW code\s*:\s*(0x[0-9a-fA-F]+)", line, re.IGNORECASE)
+            chip = match.group(1).strip().strip("[]")
+            chip = re.sub(r"\\s{2,}.*$", "", chip)
+            device_info["chip"] = chip[:96]
+
+        match = re.search(
+            r"\\bHW\\s*code\\s*[:=]\\s*(0x[0-9a-fA-F]+)",
+            clean,
+            re.IGNORECASE,
+        )
         if match:
             device_info["hwcode"] = match.group(1).lower()
-        match = re.search(r"Device is in\s+(BROM|Preloader|DA)[ -]Mode", line, re.IGNORECASE)
+
+        match = re.search(
+            r"(?:Device is in\\s+)?\\b(BROM|Preloader|DA)(?:[\\s-]+Mode)?\\b",
+            clean,
+            re.IGNORECASE,
+        )
         if match:
             mode = match.group(1)
-            device_info["mode"] = "BROM" if mode.lower() == "brom" else mode.title()
-        if "device is unprotected" in line.lower():
+            display_mode = "BROM" if mode.lower() == "brom" else mode.title()
+            device_info["mode"] = display_mode
+            device_info["stage"] = {
+                "BROM": "已进入 BROM 模式",
+                "Preloader": "已进入 Preloader 模式",
+                "Da": "已进入 DA 模式",
+            }.get(display_mode, display_mode + " 模式")
+
+        lower = clean.lower()
+        if "device is unprotected" in lower or "sla disabled" in lower or "daa disabled" in lower:
             device_info["security"] = "未启用 SLA/DAA/SBC"
-        elif "device is protected" in line.lower():
+        elif "device is protected" in lower or "sla enabled" in lower or "daa enabled" in lower:
             device_info["security"] = "安全保护已启用"
-        if "connected to stage2" in line.lower():
+
+        if "connected to stage2" in lower or "connected to da" in lower:
             device_info["stage"] = "已连接 DA Stage2"
-        elif "got loader sync" in line.lower():
+            device_info["mode"] = device_info["mode"] or "DA"
+        elif "got loader sync" in lower or "loader sync" in lower:
             device_info["stage"] = "DA Loader 同步成功"
-        elif "preloader detected" in line.lower():
+            device_info["mode"] = device_info["mode"] or "DA"
+        elif "preloader detected" in lower or "preloader is detected" in lower:
             device_info["stage"] = "已识别 Preloader"
+            device_info["mode"] = device_info["mode"] or "Preloader"
+        elif "brom detected" in lower or "bootrom detected" in lower:
+            device_info["stage"] = "已识别 BootROM"
+            device_info["mode"] = device_info["mode"] or "BROM"
 
         # Original MTKClient progress bars report a percentage in stdout.
-        if "progress:" in line.lower():
-            match = re.search(r"([0-9]{1,3}(?:\.[0-9]+)?)\s*%", line)
+        if "progress:" in lower:
+            match = re.search(r"([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%", clean)
             if match:
                 percent = max(0.0, min(100.0, float(match.group(1))))
                 step = max(1, int(job.get("step", 1)))
                 total = max(1, int(job.get("total_steps", 1)))
                 job["current_progress"] = int(percent)
-                job["progress_text"] = line[-180:]
+                job["progress_text"] = clean[-180:]
                 job["progress"] = int(((step - 1) + percent / 100.0) / total * 100.0)
 
 
 def parse_partition_line(line: str) -> dict[str, Any] | None:
+    clean = ANSI_ESCAPE_RE.sub("", line).strip()
+    # Upstream GPT output: name: Offset 0x..., Length 0x..., Flags ...
     match = re.match(
-        r"^\s*([A-Za-z0-9_.-]+):\s+Offset\s+(0x[0-9a-fA-F]+),\s+Length\s+(0x[0-9a-fA-F]+)",
-        line,
+        r"^([^:\\s]{1,128}):\\s*Offset\\s+(0[xX][0-9a-fA-F]+),\\s*Length\\s+(0[xX][0-9a-fA-F]+)",
+        clean,
+        re.IGNORECASE,
     )
     if not match:
         return None
     name, offset, length = match.groups()
-    return {"name": name, "offset": offset, "length": length, "size_bytes": int(length, 16)}
+    try:
+        size_bytes = int(length, 16)
+        int(offset, 16)
+    except ValueError:
+        return None
+    if size_bytes <= 0:
+        return None
+    return {
+        "name": name.strip(),
+        "offset": "0x" + offset[2:].lower(),
+        "length": "0x" + length[2:].lower(),
+        "size_bytes": size_bytes,
+    }
 
 
 GLOBAL_VALUE_OPTIONS = {
@@ -391,10 +487,16 @@ def launch_argv(
     # of a generic read/stop operation. Choose a new output name instead.
     if output is not None and output.exists():
         raise RuntimeError(f"输出文件已存在，已拒绝覆盖：{output}")
+    is_gpt_read = persist_gpt and find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"
     with lock:
         if job.get("running"):
             raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
         logs.clear()
+        if is_gpt_read:
+            for key in device_info:
+                device_info[key] = ""
+            partitions.clear()
+            PARTITIONS_FILE.write_text("[]", encoding="utf-8")
         cancel_requested = False
         job = {
             "kind": kind, "running": True, "exit_code": None,
@@ -404,7 +506,7 @@ def launch_argv(
             "cancelled": False, "stop_requested": False,
             "command_line": shlex.join(argv),
             "step": 1, "total_steps": 1, "progress": 0,
-            "current_progress": 0, "progress_text": "",
+            "current_progress": 0, "progress_text": "", "gpt_partition_count": 0,
         }
 
     try:
@@ -468,10 +570,18 @@ def launch_argv(
                     active_process = None
                 return
 
-            if persist_gpt and found and code == 0:
+            if persist_gpt:
                 with lock:
-                    partitions = list(found.values())
-                    PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
+                    if found and code == 0:
+                        partitions = sorted(found.values(), key=lambda item: int(item["offset"], 16))
+                        PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
+                        job["gpt_partition_count"] = len(partitions)
+                    elif code == 0:
+                        partitions.clear()
+                        job["error"] = "MTKClient 已退出，但没有解析到 GPT 分区记录。请检查最近日志中的 GPT 输出格式或设备连接状态。"
+                    else:
+                        partitions.clear()
+                        job["error"] = f"读取 GPT 失败，MTKClient 退出码：{code}"
             size = None
             digest = None
             if output and output.is_file() and code == 0:
@@ -657,8 +767,13 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
             elif final_code == 0:
                 if found:
                     with lock:
-                        partitions = list(found.values())
+                        partitions = sorted(found.values(), key=lambda item: int(item["offset"], 16))
                         PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
+                        job["gpt_partition_count"] = len(partitions)
+                elif any(find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt" for argv in commands):
+                    with lock:
+                        partitions.clear()
+                        job["error"] = "命令已执行，但没有解析到 GPT 分区记录。请查看最近日志确认 GPT 是否成功读取。"
                 for output in outputs:
                     if output.is_file():
                         size = output.stat().st_size
@@ -752,6 +867,14 @@ class Handler(BaseHTTPRequestHandler):
         return value
 
     def do_GET(self) -> None:
+        if self.path == "/health":
+            self.send_json(200, {
+                "ok": True,
+                "mtk_dir_ready": MTK_DIR.is_dir(),
+                "python_ready": PYTHON.is_file(),
+                "su_ready": Path(SU).exists(),
+            })
+            return
         if not self.authorized():
             self.send_json(401, {"ok": False, "error": "令牌无效"})
             return
@@ -836,6 +959,10 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             body = self.read_body()
+            if self.path == "/api/backup-dir":
+                new_dir = set_backup_directory(str(body.get("path", "")))
+                self.send_json(200, {"ok": True, "backup_dir": str(new_dir)})
+                return
             if self.path == "/api/connect":
                 launch_simple("读取 GPT", ["printgpt"], persist_gpt=True)
                 self.send_json(202, {"ok": True, "message": "已启动 GPT 读取任务"})

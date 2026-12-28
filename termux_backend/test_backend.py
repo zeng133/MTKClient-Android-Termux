@@ -155,6 +155,7 @@ class CommandParserTests(unittest.TestCase):
         self.assertIn("MT6580", backend.device_info["chip"])
         self.assertEqual(backend.device_info["hwcode"], "0x6580")
         self.assertEqual(backend.device_info["mode"], "Preloader")
+        self.assertEqual(backend.device_info["stage"], "已进入 Preloader 模式")
         self.assertIn("未启用", backend.device_info["security"])
 
     def test_add_log_parses_original_cli_progress_percentage(self) -> None:

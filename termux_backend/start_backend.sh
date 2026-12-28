@@ -40,7 +40,7 @@ else
   if [ -f "$PIDFILE" ]; then
     OLD_PID="$(cat "$PIDFILE" 2>/dev/null || true)"
     if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
-      CMDLINE="$(tr '\\000' ' ' < "/proc/$OLD_PID/cmdline" 2>/dev/null || true)"
+      CMDLINE="$(tr '\000' ' ' < "/proc/$OLD_PID/cmdline" 2>/dev/null || true)"
       case "$CMDLINE" in
         *"$BACKEND"*) ;;
         *) rm -f "$PIDFILE" ;;

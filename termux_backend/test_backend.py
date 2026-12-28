@@ -15,6 +15,43 @@ import backend  # noqa: E402
 
 
 class CommandParserTests(unittest.TestCase):
+    def test_parse_gpt_partition_line(self) -> None:
+        parsed = backend.parse_partition_line(
+            "boot: Offset 0x100000, Length 0x400000, Flags 0x0"
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["name"], "boot")
+        self.assertEqual(parsed["offset"], "0x100000")
+        self.assertEqual(parsed["length"], "0x400000")
+        self.assertEqual(parsed["size_bytes"], 0x400000)
+
+    def test_parse_gpt_partition_line_with_ansi_color(self) -> None:
+        parsed = backend.parse_partition_line(
+            "\\x1b[32muserdata: Offset 0x500000, Length 0x1000000, Flags 0x0\\x1b[0m"
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["name"], "userdata")
+        self.assertEqual(parsed["size_bytes"], 0x1000000)
+
+    def test_custom_backup_directory_accepts_relative_home_path(self) -> None:
+        result = backend.resolve_backup_directory("Backups/MTKClient")
+        self.assertEqual(result, Path(_test_home.name) / "Backups" / "MTKClient")
+        self.assertTrue(result.is_dir())
+
+    def test_custom_backup_directory_rejects_paths_outside_termux_home(self) -> None:
+        with self.assertRaises(ValueError):
+            backend.resolve_backup_directory("/tmp/mtkclient-outside-home")
+
+    def test_set_backup_directory_persists_configuration(self) -> None:
+        old_directory = backend.BACKUP_DIR
+        config_file = backend.BACKUP_DIR_CONFIG
+        try:
+            result = backend.set_backup_directory("Backups/Persistent")
+            self.assertEqual(backend.BACKUP_DIR, result)
+            self.assertEqual(config_file.read_text(encoding="utf-8").strip(), str(result))
+        finally:
+            backend.BACKUP_DIR = old_directory
+            config_file.unlink(missing_ok=True)
     def test_accepts_original_global_options_before_command(self) -> None:
         argv = backend.normalize_argv("--preloader ~/firmware/preloader.bin --vid 0e8d printgpt")
         self.assertEqual(argv[0], "--preloader")

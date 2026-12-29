@@ -928,7 +928,10 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path != "/api/state":
             self.send_json(404, {"ok": False, "error": "接口不存在"})
             return
-        include_logs = parse_qs(parsed.query).get("logs", ["0"])[0] == "1"
+        query = parse_qs(parsed.query)
+        include_logs = query.get("logs", ["0"])[0] == "1"
+        include_backups = query.get("backups", ["0"])[0] == "1"
+        include_uploads = query.get("uploads", ["0"])[0] == "1"
         with lock:
             result = {
                 "ok": True, "job": dict(job), "partitions": list(partitions),
@@ -939,12 +942,12 @@ class Handler(BaseHTTPRequestHandler):
                     {"name": p.name, "size_bytes": p.stat().st_size}
                     for p in sorted(BACKUP_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
                     if p.is_file()
-                ][:100],
+                ][:100] if include_backups else [],
                 "upload_files": [
                     {"name": p.name, "path": str(p), "size_bytes": p.stat().st_size}
                     for p in sorted(INBOX_DIR.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
                     if p.is_file()
-                ][:100],
+                ][:100] if include_uploads else [],
             }
         self.send_json(200, result)
 

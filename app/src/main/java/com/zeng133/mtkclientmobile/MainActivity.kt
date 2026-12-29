@@ -1493,20 +1493,11 @@ private fun DeviceDashboard(
                             state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · " + state.progress + "%",
                             style = MiuixTheme.textStyles.subtitle
                         )
-                        MiuixLinearProgressIndicator(
-                            progress = { state.progress.coerceIn(0, 100) / 100f },
-                            modifier = Modifier.fillMaxWidth()
+                        Text(
+                            if (state.stopRequested) "正在终止任务…" else "任务正在执行，详细进度见底部任务栏。",
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
-                        if (state.currentProgress > 0 || state.progressText.isNotBlank()) {
-                            Text(
-                                "当前操作 " + state.currentProgress + "%",
-                                style = MiuixTheme.textStyles.footnote1
-                            )
-                            MiuixLinearProgressIndicator(
-                                progress = { state.currentProgress.coerceIn(0, 100) / 100f },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
                         if (state.progressText.isNotBlank()) {
                             Text(
                                 state.progressText,
@@ -1676,6 +1667,22 @@ private fun ReadPage(
                 colors = MiuixButtonDefaults.buttonColorsPrimary()
             ) {
                 Text("读取已选分区（" + selectedPartCount + "）")
+            }
+        }
+
+        if (state.error.isNotBlank() && state.parts.isNotEmpty()) {
+            item {
+                MiuixCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    insideMargin = PaddingValues(12.dp)
+                ) {
+                    Text(
+                        "本次 GPT 刷新失败，仍保留上次成功读取的 " +
+                            state.parts.size + " 个分区。\n" + state.error,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = MiuixTheme.colorScheme.error
+                    )
+                }
             }
         }
 

@@ -237,15 +237,22 @@ def add_log(line: str) -> None:
 
 def parse_partition_line(line: str) -> dict[str, Any] | None:
     clean = ANSI_ESCAPE_RE.sub("", line).strip()
-    # Upstream GPT output: name: Offset 0x..., Length 0x..., Flags ...
-    match = re.match(
-        r"^([^:\s]{1,128}):\s*Offset\s+(0[xX][0-9a-fA-F]+),\s*Length\s+(0[xX][0-9a-fA-F]+)",
+    # Upstream MTKClient uses a fixed-width column:
+    #   boot:                Offset 0x..., Length 0x..., Flags ...
+    # Search within the line rather than requiring the partition name at column 0;
+    # some Termux/logging configurations prepend a logger prefix.
+    match = re.search(
+        r"(?P<name>[^:\s,]{1,128}):\s*Offset\s+"
+        r"(?P<offset>0[xX][0-9a-fA-F]+),\s*Length\s+"
+        r"(?P<length>0[xX][0-9a-fA-F]+)",
         clean,
         re.IGNORECASE,
     )
     if not match:
         return None
-    name, offset, length = match.groups()
+    name = match.group("name").strip()
+    offset = match.group("offset")
+    length = match.group("length")
     try:
         size_bytes = int(length, 16)
         int(offset, 16)
@@ -254,7 +261,7 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     if size_bytes <= 0:
         return None
     return {
-        "name": name.strip(),
+        "name": name,
         "offset": "0x" + offset[2:].lower(),
         "length": "0x" + length[2:].lower(),
         "size_bytes": size_bytes,

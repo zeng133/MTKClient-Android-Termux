@@ -281,6 +281,7 @@ def connect_worker(options: dict[str, Any]):
     except BaseException as exc:
         message = str(exc) or exc.__class__.__name__
         add_log("[SESSION] 连接失败：" + message)
+        close_transport()
         with lock:
             session_state = "disconnected"
             session_error = message
@@ -292,7 +293,6 @@ def connect_worker(options: dict[str, Any]):
             job["stop_requested"] = False
             mtk = None
             da_handler = None
-        close_transport()
 
 
 def start_connect(options: dict[str, Any]):
@@ -302,6 +302,10 @@ def start_connect(options: dict[str, Any]):
             if options == session_options:
                 add_log("[SESSION] 设备会话已连接，无需重复初始化。")
                 return
+            close_transport()
+            mtk = None
+            da_handler = None
+            session_state = "disconnected"
         if job.get("running"):
             raise RuntimeError("已有连接或操作任务正在运行")
         cancel_event.clear()
@@ -359,7 +363,9 @@ def parse_args(command, tail, parttype):
     args = {
         "parttype": parttype,
         "directory": values[0] if command in {"gpt", "rl", "wl"} and values else str(BACKUP_DIR),
-        "filename": values[1] if command in {"r", "w"} and len(values) > 1 else (
+        "filename": (
+            values[1] if command in {"r", "w"} and len(values) > 1 else
+            values[2] if command in {"rs", "ro", "wo"} and len(values) > 2 else
             values[0] if command in {"rf", "wf", "footer"} and values else None
         ),
         "partitionname": values[0] if command in {"r", "w", "e", "es"} and values else "",
@@ -457,6 +463,23 @@ def execute_one(argv, step, total):
         for line in output.getvalue().splitlines():
             add_log(line)
         store_gpt(table)
+        return
+    if command == "gpt":
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            da_handler.handle_da_cmds(mtk, command, args)
+        target_dir = Path(args.directory).expanduser()
+        if not target_dir.is_absolute():
+            target_dir = HOME / target_dir
+        for name in ("gpt.bin", "gpt_backup.bin"):
+            target = target_dir / name
+            if target.is_file():
+                try:
+                    os.chown(target, RUN_UID, RUN_GID)
+                except OSError:
+                    pass
+        for line in output.getvalue().splitlines():
+            add_log(line)
         return
 
     if command == "da" and args.subcmd == "generatekeys":

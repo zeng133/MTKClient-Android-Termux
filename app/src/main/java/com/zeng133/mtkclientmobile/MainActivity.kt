@@ -161,8 +161,18 @@ private object BridgeApi {
         } finally { c.disconnect() }
     }
 
-    fun state(token: String, includeLogs: Boolean = false): State {
-        val path = if (includeLogs) "/api/state?logs=1" else "/api/state"
+    fun state(
+        token: String,
+        includeLogs: Boolean = false,
+        includeBackups: Boolean = false,
+        includeUploads: Boolean = false
+    ): State {
+        val query = buildList {
+            if (includeLogs) add("logs=1")
+            if (includeBackups) add("backups=1")
+            if (includeUploads) add("uploads=1")
+        }.joinToString("&")
+        val path = if (query.isEmpty()) "/api/state" else "/api/state?$query"
         val j = request(path, token, "GET")
         val job = j.optJSONObject("job") ?: JSONObject()
         val deviceJson = j.optJSONObject("device") ?: JSONObject()
@@ -452,7 +462,7 @@ private fun MtkApp() {
                             writeFiles = writeFiles + ("__flash_" + area to uploadedPath)
                         }
                     }
-                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) }
                     message = "文件已导入 Termux：" + uploadedPath
                 } catch (e: Exception) {
                     message = "文件导入失败：" + e.message
@@ -484,7 +494,7 @@ private fun MtkApp() {
                         }
                     }
                     writeFiles = mapped
-                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) }
                     message = "已导入 " + uris.size + " 个文件，自动匹配 " + matched + " 个分区镜像。"
                 } catch (e: Exception) {
                     message = "批量导入失败：" + e.message
@@ -616,9 +626,18 @@ private fun MtkApp() {
                     message = "后端在线，请填写 Termux 访问令牌。"
                 } else {
                     val freshState = withContext(Dispatchers.IO) {
-                        BridgeApi.state(token.trim(), includeLogs = page == Page.LOG)
+                        BridgeApi.state(
+                            token.trim(),
+                            includeLogs = page == Page.LOG,
+                            includeBackups = page == Page.LOG,
+                            includeUploads = page == Page.WRITE
+                        )
                     }
-                    state = if (page == Page.LOG) freshState else freshState.copy(logs = state.logs)
+                    state = freshState.copy(
+                        logs = if (page == Page.LOG) freshState.logs else state.logs,
+                        backups = if (page == Page.LOG) freshState.backups else state.backups,
+                        uploads = if (page == Page.WRITE) freshState.uploads else state.uploads
+                    )
                     backendOnline = true
                     message = when {
                         state.running && state.stopRequested -> "正在停止：" + state.kind

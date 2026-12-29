@@ -633,11 +633,12 @@ private fun MtkApp() {
                             includeUploads = page == Page.WRITE
                         )
                     }
-                    state = freshState.copy(
+                    val mergedState = freshState.copy(
                         logs = if (page == Page.LOG) freshState.logs else state.logs,
                         backups = if (page == Page.LOG) freshState.backups else state.backups,
                         uploads = if (page == Page.WRITE) freshState.uploads else state.uploads
                     )
+                    if (mergedState != state) state = mergedState
                     backendOnline = true
                     message = when {
                         state.running && state.stopRequested -> "正在停止：" + state.kind
@@ -659,7 +660,7 @@ private fun MtkApp() {
                     else -> "连接后端失败：" + (e.message ?: "未知错误")
                 }
             }
-            delay(1500)
+            delay(2500)
         }
     }
 
@@ -1089,15 +1090,28 @@ private fun MtkApp() {
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                val progressLabel = when {
+                                    state.progress > 0 -> state.progress.toString() + "%"
+                                    state.progressText.isNotBlank() -> state.progressText
+                                    state.kind.contains("GPT", ignoreCase = true) -> "等待设备 / GPT 响应"
+                                    else -> "正在执行"
+                                }
                                 Text(
-                                    state.kind + " · " + state.progress + "%",
+                                    state.kind + " · " + progressLabel,
                                     style = MiuixTheme.textStyles.body2,
                                     maxLines = 1
                                 )
-                                MiuixLinearProgressIndicator(
-                                    progress = { state.progress.coerceIn(0, 100) / 100f },
-                                    modifier = Modifier.fillMaxWidth()
-                                )
+                                if (state.progress > 0) {
+                                    MiuixLinearProgressIndicator(
+                                        progress = { state.progress.coerceIn(0, 100) / 100f },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    MiuixLinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        progress = null
+                                    )
+                                }
                                 if (state.stopRequested) {
                                     Text(
                                         "正在终止当前任务…",

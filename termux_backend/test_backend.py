@@ -25,6 +25,25 @@ class CommandParserTests(unittest.TestCase):
         self.assertEqual(parsed["length"], "0x400000")
         self.assertEqual(parsed["size_bytes"], 0x400000)
 
+    def test_parse_upstream_fixed_width_gpt_line(self) -> None:
+        parsed = backend.parse_partition_line(
+            "boot:               Offset 0x0000000000100000, "
+            "Length 0x0000000000400000, Flags 0x00000000"
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["name"], "boot")
+        self.assertEqual(parsed["offset"], "0x0000000000100000")
+        self.assertEqual(parsed["length"], "0x0000000000400000")
+
+    def test_parse_gpt_line_with_logger_prefix(self) -> None:
+        parsed = backend.parse_partition_line(
+            "INFO:root: userdata:          Offset 0x0000000000500000, "
+            "Length 0x0000000001000000, Flags 0x00000000"
+        )
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed["name"], "userdata")
+        self.assertEqual(parsed["size_bytes"], 0x1000000)
+
     def test_parse_gpt_partition_line_with_ansi_color(self) -> None:
         parsed = backend.parse_partition_line(
             "\033[32muserdata: Offset 0x500000, Length 0x1000000, Flags 0x0\033[0m"

@@ -489,16 +489,12 @@ def launch_argv(
     # of a generic read/stop operation. Choose a new output name instead.
     if output is not None and output.exists():
         raise RuntimeError(f"输出文件已存在，已拒绝覆盖：{output}")
-    is_gpt_read = persist_gpt and find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"
     with lock:
         if job.get("running"):
             raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
         logs.clear()
-        if is_gpt_read:
-            for key in device_info:
-                device_info[key] = ""
-            partitions.clear()
-            PARTITIONS_FILE.write_text("[]", encoding="utf-8")
+        # Keep the last-known chip/mode and GPT table while refreshing.
+        # They are replaced only after a successful parse of the new GPT.
         cancel_requested = False
         job = {
             "kind": kind, "running": True, "exit_code": None,
@@ -579,11 +575,9 @@ def launch_argv(
                         PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
                         job["gpt_partition_count"] = len(partitions)
                     elif code == 0:
-                        partitions.clear()
-                        job["error"] = "MTKClient 已退出，但没有解析到 GPT 分区记录。请检查最近日志中的 GPT 输出格式或设备连接状态。"
+                        job["error"] = "MTKClient 已退出，但没有解析到 GPT 分区记录；已保留上次成功读取的 GPT。请检查最近日志。"
                     else:
-                        partitions.clear()
-                        job["error"] = f"读取 GPT 失败，MTKClient 退出码：{code}"
+                        job["error"] = f"读取 GPT 失败，退出码：{code}；已保留上次成功读取的 GPT。"
             size = None
             digest = None
             if output and output.is_file() and code == 0:
@@ -675,15 +669,8 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
         if job.get("running"):
             raise RuntimeError("已有任务正在运行，请先停止或等待其完成")
         logs.clear()
-        is_gpt_read = any(
-            find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"
-            for argv in commands
-        )
-        if is_gpt_read:
-            for key in device_info:
-                device_info[key] = ""
-            partitions.clear()
-            PARTITIONS_FILE.write_text("[]", encoding="utf-8")
+        # Do not erase the last-known device/GPT information at task start.
+        # A successful GPT parse below will atomically replace the cached table.
         cancel_requested = False
         job = {
             "kind": kind, "running": True, "exit_code": None,
@@ -787,8 +774,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                         job["gpt_partition_count"] = len(partitions)
                 elif any(find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt" for argv in commands):
                     with lock:
-                        partitions.clear()
-                        job["error"] = "命令已执行，但没有解析到 GPT 分区记录。请查看最近日志确认 GPT 是否成功读取。"
+                        job["error"] = "本次命令没有解析到新的 GPT 分区记录；已保留上次成功读取的 GPT。请查看最近日志。"
                 for output in outputs:
                     if output.is_file():
                         size = output.stat().st_size
@@ -937,13 +923,16 @@ class Handler(BaseHTTPRequestHandler):
                 for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                     self.wfile.write(chunk)
             return
-        if self.path != "/api/state":
+        from urllib.parse import parse_qs, urlsplit
+        parsed = urlsplit(self.path)
+        if parsed.path != "/api/state":
             self.send_json(404, {"ok": False, "error": "接口不存在"})
             return
+        include_logs = parse_qs(parsed.query).get("logs", ["0"])[0] == "1"
         with lock:
             result = {
                 "ok": True, "job": dict(job), "partitions": list(partitions),
-                "logs": list(logs[-600:]), "backup_dir": str(BACKUP_DIR),
+                "logs": list(logs[-200:]) if include_logs else [], "backup_dir": str(BACKUP_DIR),
                 "commands": COMMANDS_SCHEMA,
                 "device": dict(device_info),
                 "backup_files": [

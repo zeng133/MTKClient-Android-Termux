@@ -116,6 +116,28 @@ class CommandParserTests(unittest.TestCase):
             backend.launch_sequence([f"r boot {target}"], "GUI read")
         self.assertEqual(target.read_bytes(), b"do-not-overwrite")
 
+    def test_stop_request_is_queued_during_process_startup(self) -> None:
+        old_job = backend.job
+        old_process = backend.active_process
+        old_cancelled = backend.cancel_requested
+        try:
+            backend.job = {
+                "running": True,
+                "kind": "读取 GPT",
+                "stop_requested": False,
+            }
+            backend.active_process = None
+            backend.cancel_requested = False
+
+            backend.stop_current()
+
+            self.assertTrue(backend.cancel_requested)
+            self.assertTrue(backend.job["stop_requested"])
+        finally:
+            backend.job = old_job
+            backend.active_process = old_process
+            backend.cancel_requested = old_cancelled
+
     def test_stopping_batch_removes_only_active_partial_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

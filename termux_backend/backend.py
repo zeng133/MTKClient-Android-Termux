@@ -261,6 +261,37 @@ def parse_partition_line(line: str) -> dict[str, Any] | None:
     }
 
 
+
+def apply_gpt_result(found: dict[str, dict[str, Any]], exit_code: int) -> bool:
+    """Replace the cached GPT only after a successful, non-empty parse."""
+    global partitions
+    if exit_code == 0 and found:
+        updated = sorted(found.values(), key=lambda item: int(item["offset"], 16))
+        with lock:
+            partitions = updated
+            PARTITIONS_FILE.write_text(
+                json.dumps(partitions, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            job["gpt_partition_count"] = len(partitions)
+            job["error"] = None
+        add_log(f"[GUI] GPT 解析成功：{len(updated)} 个分区。")
+        return True
+
+    with lock:
+        if exit_code == 0:
+            job["error"] = (
+                "本次命令未解析到 GPT 分区记录；已保留上次成功读取的分区表。"
+                "请检查设备连接和最近日志。"
+            )
+        else:
+            job["error"] = (
+                f"读取 GPT 失败，MTKClient 退出码：{exit_code}；"
+                "已保留上次成功读取的分区表。"
+            )
+    return False
+
+
 GLOBAL_VALUE_OPTIONS = {
     "--vid", "--pid", "--serialport", "--uartloglevel", "--logchannel", "--loglevel",
     "--auth", "--cert", "--loader", "--preloader", "--ptype", "--var1",
@@ -545,7 +576,7 @@ def launch_argv(
                 if persist_gpt:
                     item = parse_partition_line(line)
                     if item:
-                        found[item["name"]] = item
+                        found[item["name"] + "@" + item["offset"]] = item
             code = proc.wait()
             with lock:
                 was_cancelled = cancel_requested
@@ -569,15 +600,7 @@ def launch_argv(
                 return
 
             if persist_gpt:
-                with lock:
-                    if found and code == 0:
-                        partitions = sorted(found.values(), key=lambda item: int(item["offset"], 16))
-                        PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
-                        job["gpt_partition_count"] = len(partitions)
-                    elif code == 0:
-                        job["error"] = "MTKClient 已退出，但没有解析到 GPT 分区记录；已保留上次成功读取的 GPT。请检查最近日志。"
-                    else:
-                        job["error"] = f"读取 GPT 失败，退出码：{code}；已保留上次成功读取的 GPT。"
+                apply_gpt_result(found, code)
             size = None
             digest = None
             if output and output.is_file() and code == 0:
@@ -595,8 +618,6 @@ def launch_argv(
                 job["finished_at"] = datetime.now().isoformat(timespec="seconds")
                 job["size_bytes"] = size
                 job["sha256"] = digest
-                if persist_gpt and not found and code == 0:
-                    job["error"] = "程序退出但未解析到 GPT 分区记录"
                 active_process = None
         except Exception as exc:
             try:
@@ -740,7 +761,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                     if cmd_index >= 0 and argv[cmd_index] == "printgpt":
                         item = parse_partition_line(line)
                         if item:
-                            found[item["name"]] = item
+                            found[item["name"] + "@" + item["offset"]] = item
                 final_code = proc.wait()
                 with lock:
                     was_cancelled = cancel_requested
@@ -764,17 +785,16 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
             with lock:
                 was_cancelled = cancel_requested
 
+            contains_gpt_read = any(
+                find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt"
+                for argv in commands
+            )
+            if contains_gpt_read and not was_cancelled:
+                apply_gpt_result(found, final_code)
+
             if was_cancelled:
                 add_log("[GUI] 用户已停止任务；之前已完成的文件已保留。")
             elif final_code == 0:
-                if found:
-                    with lock:
-                        partitions = sorted(found.values(), key=lambda item: int(item["offset"], 16))
-                        PARTITIONS_FILE.write_text(json.dumps(partitions, ensure_ascii=False, indent=2), encoding="utf-8")
-                        job["gpt_partition_count"] = len(partitions)
-                elif any(find_command_index(argv) >= 0 and argv[find_command_index(argv)] == "printgpt" for argv in commands):
-                    with lock:
-                        job["error"] = "本次命令没有解析到新的 GPT 分区记录；已保留上次成功读取的 GPT。请查看最近日志。"
                 for output in outputs:
                     if output.is_file():
                         size = output.stat().st_size
@@ -794,7 +814,7 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                 job["cancelled"] = was_cancelled
                 job["stop_requested"] = False
                 job["progress"] = 0 if was_cancelled or final_code != 0 else 100
-                if final_code != 0 and not was_cancelled:
+                if final_code != 0 and not was_cancelled and not job.get("error"):
                     job["error"] = f"命令失败：{failed_command}"
                 active_process = None
         except Exception as exc:

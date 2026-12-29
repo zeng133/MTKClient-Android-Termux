@@ -532,8 +532,6 @@ private fun MtkApp() {
                     BridgeApi.runGui(token.trim(), label, commands, confirmation)
                 }
                 message = "已提交：" + label
-                previousPage = page
-                page = Page.LOG
             } catch (e: Exception) {
                 message = "启动失败：" + e.message
             } finally {
@@ -1070,6 +1068,70 @@ private fun MtkApp() {
                         }
                     }
                 }
+                    }
+                }
+
+                if (state.running) {
+                    MiuixCard(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = 88.dp),
+                        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    state.kind + " · " + state.progress + "%",
+                                    style = MiuixTheme.textStyles.body2,
+                                    maxLines = 1
+                                )
+                                MiuixLinearProgressIndicator(
+                                    progress = { state.progress.coerceIn(0, 100) / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                if (state.stopRequested) {
+                                    Text(
+                                        "正在终止当前任务…",
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = MiuixTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            MiuixButton(
+                                enabled = token.isNotBlank() && backendOnline &&
+                                    !state.stopRequested && !busy,
+                                onClick = {
+                                    scope.launch {
+                                        busy = true
+                                        try {
+                                            withContext(Dispatchers.IO) {
+                                                BridgeApi.stop(token.trim())
+                                            }
+                                            message = "已发送终止请求，正在等待 MTKClient 退出。"
+                                        } catch (e: Exception) {
+                                            message = "终止任务失败：" + (e.message ?: "未知错误")
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                                colors = MiuixButtonDefaults.buttonColors(
+                                    color = MiuixTheme.colorScheme.error,
+                                    contentColor = MiuixTheme.colorScheme.onError
+                                )
+                            ) {
+                                Text(if (state.stopRequested) "终止中" else "终止")
+                            }
+                        }
                     }
                 }
 
@@ -1669,7 +1731,7 @@ private fun ReadPage(
                 }
             }
         } else {
-            items(visibleParts, key = { it.name }) { part ->
+            items(visibleParts, key = { it.name + "@" + it.offset }) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -1854,7 +1916,7 @@ private fun WritePage(
             }
         } else {
             item { MtkSectionTitle("分区镜像") }
-            items(state.parts, key = { it.name }) { part ->
+            items(state.parts, key = { it.name + "@" + it.offset }) { part ->
                 val selectedPath = writeFiles[part.name].orEmpty()
                 val selectedUpload = uploadedFiles.indexOfFirst { it.path == selectedPath }
                 MiuixCard(
@@ -1991,7 +2053,7 @@ private fun ErasePage(
             }
         } else {
             item { MtkSectionTitle("分区列表") }
-            items(state.parts, key = { it.name }) { part ->
+            items(state.parts, key = { it.name + "@" + it.offset }) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),

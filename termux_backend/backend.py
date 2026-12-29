@@ -741,6 +741,10 @@ def launch_sequence(command_lines: list[str], kind: str, confirmation: str = "")
                 )
                 with lock:
                     active_process = proc
+                    stop_immediately = cancel_requested
+                if stop_immediately:
+                    add_log("[GUI] 收到启动阶段的停止请求，正在立即终止新进程。")
+                    signal_process_group(proc, "TERM")
                 assert proc.stdout is not None
                 for raw in proc.stdout:
                     line = raw.rstrip("\r\n")
@@ -828,23 +832,44 @@ def stop_current() -> None:
     with lock:
         if not job.get("running"):
             raise RuntimeError("当前没有正在运行的任务")
+
         proc = active_process
-        if proc is None:
-            raise RuntimeError("任务进程正在启动，请稍后再试")
-        if proc.poll() is not None:
-            raise RuntimeError("任务已经结束")
-        cancel_requested = True
-        job["stop_requested"] = True
         name = job.get("kind", "当前任务")
+
+        # A batch can be between commands, or inside the short window between
+        # setting job.running and publishing the new Popen handle. In both
+        # cases mark cancellation first; the worker checks this flag before
+        # every command and immediately after spawning a process.
+        if proc is None:
+            cancel_requested = True
+            job["stop_requested"] = True
+            queued = True
+        elif proc.poll() is not None:
+            raise RuntimeError("当前子进程已经结束，正在等待任务状态更新")
+        else:
+            cancel_requested = True
+            job["stop_requested"] = True
+            queued = False
+
     add_log(f"[GUI] 收到停止请求：{name}")
+    if queued:
+        add_log("[GUI] 当前没有活动子进程；将在启动下一步之前取消任务。")
+        return
+
     if not signal_process_group(proc, "TERM") and proc.poll() is None:
         add_log("[GUI] 无法发送停止信号；请检查 su 授权。")
+        with lock:
+            job["stop_requested"] = False
+            cancel_requested = False
         raise RuntimeError("无法终止 root MTKClient 进程，请检查 Root 授权")
     try:
         proc.wait(timeout=3)
     except subprocess.TimeoutExpired:
         add_log("[GUI] 任务未及时退出，发送强制终止信号。")
         if not signal_process_group(proc, "KILL"):
+            with lock:
+                job["stop_requested"] = False
+                cancel_requested = False
             raise RuntimeError("强制终止失败，请检查 Root 授权")
 
 

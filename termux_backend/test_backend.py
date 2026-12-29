@@ -169,6 +169,81 @@ class CommandParserTests(unittest.TestCase):
                 backend.MTK_DIR = old_mtk
                 backend.BACKUP_DIR = old_backup
 
+    def test_failed_gpt_refresh_preserves_last_successful_partition_table(self) -> None:
+        old_partitions = backend.partitions
+        old_job = backend.job
+        old_contents = backend.PARTITIONS_FILE.read_bytes() if backend.PARTITIONS_FILE.exists() else None
+        expected = [
+            {"name": "boot", "offset": "0x100000", "length": "0x400000", "size_bytes": 0x400000}
+        ]
+        try:
+            backend.partitions = list(expected)
+            backend.PARTITIONS_FILE.write_text(
+                __import__("json").dumps(expected, ensure_ascii=False),
+                encoding="utf-8",
+            )
+            backend.job = {"error": None}
+            updated = backend.apply_gpt_result({}, 0)
+            self.assertFalse(updated)
+            self.assertEqual(backend.partitions, expected)
+            self.assertEqual(
+                __import__("json").loads(backend.PARTITIONS_FILE.read_text(encoding="utf-8")),
+                expected,
+            )
+            self.assertIn("已保留", backend.job["error"])
+        finally:
+            backend.partitions = old_partitions
+            backend.job = old_job
+            if old_contents is None:
+                backend.PARTITIONS_FILE.unlink(missing_ok=True)
+            else:
+                backend.PARTITIONS_FILE.write_bytes(old_contents)
+
+    def test_successful_gpt_refresh_replaces_partition_table(self) -> None:
+        old_partitions = backend.partitions
+        old_job = backend.job
+        old_contents = backend.PARTITIONS_FILE.read_bytes() if backend.PARTITIONS_FILE.exists() else None
+        previous = [
+            {"name": "oldboot", "offset": "0x1000", "length": "0x1000", "size_bytes": 0x1000}
+        ]
+        current = {
+            "userdata@0x500000": {
+                "name": "userdata", "offset": "0x500000",
+                "length": "0x1000000", "size_bytes": 0x1000000
+            }
+        }
+        try:
+            backend.partitions = list(previous)
+            backend.job = {"error": "old error"}
+            updated = backend.apply_gpt_result(current, 0)
+            self.assertTrue(updated)
+            self.assertEqual([p["name"] for p in backend.partitions], ["userdata"])
+            self.assertIsNone(backend.job["error"])
+        finally:
+            backend.partitions = old_partitions
+            backend.job = old_job
+            if old_contents is None:
+                backend.PARTITIONS_FILE.unlink(missing_ok=True)
+            else:
+                backend.PARTITIONS_FILE.write_bytes(old_contents)
+
+    def test_device_identity_is_not_lost_on_unrelated_task_output(self) -> None:
+        old_device = dict(backend.device_info)
+        try:
+            backend.device_info.update({
+                "chip": "MT6580",
+                "hwcode": "0x6580",
+                "mode": "Preloader",
+                "stage": "已进入 Preloader 模式",
+            })
+            backend.add_log("[GUI] 正在刷新 GPT")
+            self.assertEqual(backend.device_info["chip"], "MT6580")
+            self.assertEqual(backend.device_info["hwcode"], "0x6580")
+            self.assertEqual(backend.device_info["mode"], "Preloader")
+        finally:
+            backend.device_info.clear()
+            backend.device_info.update(old_device)
+
     def test_add_log_extracts_device_connection_info(self) -> None:
         backend.add_log("CPU: MT6580()")
         backend.add_log("HW code: 0x6580")

@@ -133,6 +133,9 @@ private data class State(
     val backupDir: String = "~/mtk-backup"
 )
 
+private fun JSONObject.safeString(name: String, fallback: String = ""): String =
+    if (!has(name) || isNull(name)) fallback else optString(name, fallback)
+
 private object BridgeApi {
     private const val BASE = "http://127.0.0.1:18765"
     const val CONFIRM_PHRASE = "我确认本操作可能修改设备"
@@ -158,16 +161,17 @@ private object BridgeApi {
         } finally { c.disconnect() }
     }
 
-    fun state(token: String): State {
-        val j = request("/api/state", token, "GET")
+    fun state(token: String, includeLogs: Boolean = false): State {
+        val path = if (includeLogs) "/api/state?logs=1" else "/api/state"
+        val j = request(path, token, "GET")
         val job = j.optJSONObject("job") ?: JSONObject()
         val deviceJson = j.optJSONObject("device") ?: JSONObject()
         val device = DeviceInfo(
-            chip = deviceJson.optString("chip"),
-            hwcode = deviceJson.optString("hwcode"),
-            mode = deviceJson.optString("mode"),
-            security = deviceJson.optString("security"),
-            stage = deviceJson.optString("stage")
+            chip = deviceJson.safeString("chip"),
+            hwcode = deviceJson.safeString("hwcode"),
+            mode = deviceJson.safeString("mode"),
+            security = deviceJson.safeString("security"),
+            stage = deviceJson.safeString("stage")
         )
         val a = j.optJSONArray("partitions") ?: JSONArray()
         val parts = buildList {
@@ -189,7 +193,7 @@ private object BridgeApi {
         }
         return State(
             running = job.optBoolean("running"),
-            kind = job.optString("kind", "空闲"),
+            kind = job.safeString("kind", "空闲"),
             exit = if (job.has("exit_code") && !job.isNull("exit_code")) job.optInt("exit_code") else null,
             cancelled = job.optBoolean("cancelled"),
             stopRequested = job.optBoolean("stop_requested"),
@@ -197,14 +201,14 @@ private object BridgeApi {
             totalSteps = job.optInt("total_steps"),
             progress = job.optInt("progress"),
             currentProgress = job.optInt("current_progress"),
-            progressText = job.optString("progress_text"),
-            error = job.optString("error"),
+            progressText = job.safeString("progress_text"),
+            error = job.safeString("error"),
             device = device,
             parts = parts,
             logs = logs,
             backups = files("backup_files"),
             uploads = files("upload_files"),
-            backupDir = j.optString("backup_dir", "~/mtk-backup")
+            backupDir = j.safeString("backup_dir", "~/mtk-backup")
         )
     }
 
@@ -591,7 +595,7 @@ private fun MtkApp() {
         beginCommands("写入 " + parttype.uppercase(Locale.ROOT), listOf(command))
     }
 
-    LaunchedEffect(token) {
+    LaunchedEffect(token, page) {
         while (true) {
             try {
                 val health = withContext(Dispatchers.IO) { BridgeApi.health() }
@@ -611,7 +615,10 @@ private fun MtkApp() {
                     backendOnline = true
                     message = "后端在线，请填写 Termux 访问令牌。"
                 } else {
-                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                    val freshState = withContext(Dispatchers.IO) {
+                        BridgeApi.state(token.trim(), includeLogs = page == Page.LOG)
+                    }
+                    state = if (page == Page.LOG) freshState else freshState.copy(logs = state.logs)
                     backendOnline = true
                     message = when {
                         state.running && state.stopRequested -> "正在停止：" + state.kind
@@ -753,32 +760,6 @@ private fun MtkApp() {
                             .padding(top = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        if (state.running && activePage != Page.DEVICE) {
-                            MiuixCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                insideMargin = PaddingValues(12.dp)
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    Text(
-                                        state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · " + state.progress + "%",
-                                        style = MiuixTheme.textStyles.footnote1
-                                    )
-                                    MiuixLinearProgressIndicator(
-                                        progress = { state.progress.coerceIn(0, 100) / 100f },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    if (state.progressText.isNotBlank()) {
-                                        Text(
-                                            state.progressText,
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                            maxLines = 2
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -1709,6 +1690,8 @@ private fun ReadPage(
                         Text(
                             when {
                                 state.error.isNotBlank() -> state.error
+                                state.running -> "正在刷新 GPT。刷新期间保留上次成功读取的分区表。"
+                                state.parts.isNotEmpty() -> "当前已有 " + state.parts.size + " 个分区。"
                                 else -> "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。"
                             },
                             style = MiuixTheme.textStyles.footnote1,

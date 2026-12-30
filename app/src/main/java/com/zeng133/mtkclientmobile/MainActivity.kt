@@ -1,7 +1,9 @@
 package com.zeng133.mtkclientmobile
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -22,6 +24,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,8 +107,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Immutable
 private data class Part(val name: String, val offset: String, val length: String, val bytes: Long)
+@Immutable
 private data class RemoteFile(val name: String, val path: String, val bytes: Long)
+@Immutable
 private data class DeviceInfo(
     val chip: String = "",
     val hwcode: String = "",
@@ -113,6 +119,7 @@ private data class DeviceInfo(
     val security: String = "",
     val stage: String = ""
 )
+@Immutable
 private data class State(
     val running: Boolean = false,
     val kind: String = "空闲",
@@ -298,21 +305,38 @@ private object BridgeApi {
 }
 
 private object TermuxCommand {
-    fun start(context: Context) {
+    const val RUN_COMMAND_PERMISSION = "com.termux.permission.RUN_COMMAND"
+    private const val RESULT_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
+
+    fun hasRunCommandPermission(context: Context): Boolean =
+        context.checkSelfPermission(RUN_COMMAND_PERMISSION) == PackageManager.PERMISSION_GRANTED
+
+    fun start(context: Context): Int {
         try {
             context.packageManager.getPackageInfo("com.termux", 0)
         } catch (_: Exception) {
             error("未安装 Termux。请先安装并初始化 Termux。")
         }
 
-        if (context.checkSelfPermission("com.termux.permission.RUN_COMMAND") !=
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        ) {
-            error(
-                "尚未授予 Termux 外部命令权限。请在 Android 设置 → 应用 → MTKClient Mobile → 权限中，" +
-                    "允许“运行 Termux 命令”；并在 Termux 的 ~/.termux/termux.properties 中设置 allow-external-apps=true。"
-            )
+        if (!hasRunCommandPermission(context)) {
+            error("缺少 Termux RUN_COMMAND 权限。请授予“在 Termux 环境中运行命令”权限后重试。")
         }
+
+        val executionId = (System.currentTimeMillis() and 0x7fffffff).toInt()
+        val callbackIntent = Intent(context, TermuxCommandResultReceiver::class.java).apply {
+            putExtra(TermuxCommandResultReceiver.EXTRA_EXECUTION_ID, executionId)
+        }
+        val mutabilityFlag = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            PendingIntent.FLAG_MUTABLE
+        } else {
+            0
+        }
+        val resultPendingIntent = PendingIntent.getBroadcast(
+            context,
+            executionId,
+            callbackIntent,
+            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_UPDATE_CURRENT or mutabilityFlag
+        )
 
         val command = "bash \"\$HOME/mtkclient-gui/start_backend.sh\""
         val intent = Intent("com.termux.RUN_COMMAND").apply {
@@ -322,17 +346,21 @@ private object TermuxCommand {
             putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+            putExtra("com.termux.RUN_COMMAND_COMMAND_LABEL", "MTKClient Mobile 后端启动")
+            putExtra("com.termux.RUN_COMMAND_COMMAND_DESCRIPTION", "启动本地 MTKClient API 服务并等待健康检查。")
+            putExtra(RESULT_PENDING_INTENT, resultPendingIntent)
         }
         try {
             context.startService(intent)
         } catch (e: SecurityException) {
             error(
-                "Termux 拒绝了外部命令。请确认已在 Termux 中设置 allow-external-apps=true，" +
-                    "并授予本应用 RUN_COMMAND 权限。详情：" + (e.message ?: "权限不足")
+                "Termux 拒绝执行命令。请检查 allow-external-apps=true 和 RUN_COMMAND 权限。详情：" +
+                    (e.message ?: "权限不足")
             )
         } catch (e: Exception) {
             error("无法调用 Termux RunCommandService：" + (e.message ?: e.javaClass.simpleName))
         }
+        return executionId
     }
 }
 
@@ -435,6 +463,93 @@ private fun MtkApp() {
     var showConfirm by remember { mutableStateOf(false) }
     var riskConfirmText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+
+    fun launchBackendStart() {
+        try {
+            val executionId = TermuxCommand.start(context)
+            prefs.edit().putInt("termux_pending_execution_id", executionId).apply()
+            message = "已发送启动请求，正在等待 Termux 执行结果和后端健康检查…"
+            scope.launch {
+                busy = true
+                try {
+                    var readyHealth: JSONObject? = null
+                    for (attempt in 0 until 30) {
+                        val resultId = prefs.getInt("termux_result_execution_id", -1)
+                        if (resultId == executionId) {
+                            val termuxError = prefs.getInt("termux_result_error", -1)
+                            val exitCode = prefs.getInt("termux_result_exit_code", -1)
+                            if (termuxError != -1 || exitCode != 0) {
+                                val details = listOf(
+                                    prefs.getString("termux_result_errmsg", "").orEmpty(),
+                                    prefs.getString("termux_result_stderr", "").orEmpty(),
+                                    prefs.getString("termux_result_stdout", "").orEmpty()
+                                ).filter { it.isNotBlank() }.joinToString("\n").takeLast(3500)
+                                error(
+                                    "Termux 启动脚本执行失败（err=$termuxError，exit=$exitCode）。" +
+                                        if (details.isNotBlank()) "\n" + details
+                                        else "\n请检查 ~/mtkclient-gui/backend.log 和 Termux 通知。"
+                                )
+                            }
+                        }
+
+                        val health = runCatching {
+                            withContext(Dispatchers.IO) { BridgeApi.health() }
+                        }.getOrNull()
+                        val serviceReady = health?.let {
+                            it.optBoolean("ok") &&
+                                it.optBoolean("mtk_dir_ready") &&
+                                it.optBoolean("python_ready") &&
+                                it.optBoolean("su_ready")
+                        } == true
+                        if (serviceReady) {
+                            readyHealth = health
+                            break
+                        }
+                        delay(500)
+                    }
+
+                    if (readyHealth == null) {
+                        val resultId = prefs.getInt("termux_result_execution_id", -1)
+                        val details = if (resultId == executionId) {
+                            listOf(
+                                prefs.getString("termux_result_errmsg", "").orEmpty(),
+                                prefs.getString("termux_result_stderr", "").orEmpty()
+                            ).filter { it.isNotBlank() }.joinToString("\n").takeLast(2500)
+                        } else ""
+                        error(
+                            "后端未通过 15 秒健康检查。" +
+                                if (details.isNotBlank()) "\nTermux 返回：\n" + details
+                                else "\n请检查 Termux 的 allow-external-apps=true、Root 授权及 ~/mtkclient-gui/backend.log。"
+                        )
+                    }
+
+                    backendOnline = true
+                    if (token.isBlank()) {
+                        message = "后端启动成功，请填写 ~/.config/mtkclient-gui/token 中的访问令牌。"
+                    } else {
+                        state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                        message = "Termux 后端已启动并通过健康检查。"
+                    }
+                } catch (e: Exception) {
+                    message = "后端启动/连接失败：" + (e.message ?: "未知错误")
+                } finally {
+                    busy = false
+                }
+            }
+        } catch (e: Exception) {
+            message = "启动失败：" + (e.message ?: "未知错误")
+        }
+    }
+
+    val runCommandPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchBackendStart()
+        } else {
+            message = "未授予 Termux RUN_COMMAND 权限。请在应用权限页开启“在 Termux 环境中运行命令”。"
+        }
+    }
 
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null && token.isNotBlank()) {
@@ -678,13 +793,12 @@ private fun MtkApp() {
     }
     val mainTabPages = remember { listOf(Page.DEVICE, Page.READ, Page.WRITE, Page.MORE) }
     val isSubPage = page !in mainTabPages
-    val pagerPages = if (isSubPage) listOf(page) else mainTabPages
-    val pagerState = key(isSubPage) {
-        rememberPagerState(
-            initialPage = if (isSubPage) 0 else mainTabPages.indexOf(page).coerceAtLeast(0),
-            pageCount = { pagerPages.size }
-        )
-    }
+    // Keep one stable Pager and a constant page count. Tool destinations replace the
+    // Settings page in-place instead of rebuilding PagerState when entering/leaving them.
+    val pagerState = rememberPagerState(
+        initialPage = mainTabPages.indexOf(page).coerceAtLeast(0),
+        pageCount = { mainTabPages.size }
+    )
     val pageStateHolder = rememberSaveableStateHolder()
     var isPagerNavigating by remember { mutableStateOf(false) }
     var pagerNavigationJob by remember { mutableStateOf<Job?>(null) }
@@ -693,19 +807,17 @@ private fun MtkApp() {
         val targetIndex = mainTabPages.indexOf(targetPage)
         if (targetIndex < 0) return
 
-        if (isSubPage) {
-            page = targetPage
-            return
-        }
-
-        if (targetIndex == pagerState.currentPage && pagerNavigationJob == null) {
+        if (targetIndex == pagerState.currentPage) {
+            pagerNavigationJob?.cancel()
+            pagerNavigationJob = null
+            isPagerNavigating = false
             page = targetPage
             return
         }
 
         pagerNavigationJob?.cancel()
-        page = targetPage
         isPagerNavigating = true
+        page = targetPage
         pagerNavigationJob = scope.launch {
             val thisJob = currentCoroutineContext()[Job]
             try {
@@ -756,11 +868,12 @@ private fun MtkApp() {
                 HorizontalPager(
                     state = pagerState,
                     modifier = Modifier.fillMaxSize(),
-                    beyondViewportPageCount = 1,
-                    userScrollEnabled = !isSubPage,
-                    key = { index -> pagerPages[index].name }
+                    beyondViewportPageCount = 0,
+                    userScrollEnabled = !isSubPage && !isPagerNavigating,
+                    key = { index -> mainTabPages[index].name }
                 ) { pageIndex ->
-                    val activePage = pagerPages[pageIndex]
+                    val basePage = mainTabPages[pageIndex]
+                    val activePage = if (isSubPage && basePage == previousPage) page else basePage
                     pageStateHolder.SaveableStateProvider(activePage.name) {
                         key(activePage) {
                             val pageScrollBehavior = MiuixScrollBehavior()
@@ -796,51 +909,10 @@ private fun MtkApp() {
                                     message = message,
                                     backendOnline = backendOnline,
                                     onStartBackend = {
-                                        try {
-                                            TermuxCommand.start(context)
-                                            message = "已请求启动 Termux，正在检查后端健康状态…"
-                                            scope.launch {
-                                                busy = true
-                                                try {
-                                                    var health: JSONObject? = null
-                                                    for (attempt in 0 until 20) {
-                                                        health = runCatching {
-                                                            withContext(Dispatchers.IO) { BridgeApi.health() }
-                                                        }.getOrNull()
-                                                        val readyNow = health?.let {
-                                                            it.optBoolean("ok") &&
-                                                                it.optBoolean("mtk_dir_ready") &&
-                                                                it.optBoolean("python_ready") &&
-                                                                it.optBoolean("su_ready")
-                                                        } == true
-                                                        if (readyNow) break
-                                                        delay(500)
-                                                    }
-                                                    val ready = health?.let {
-                                                        it.optBoolean("ok") &&
-                                                            it.optBoolean("mtk_dir_ready") &&
-                                                            it.optBoolean("python_ready") &&
-                                                            it.optBoolean("su_ready")
-                                                    } == true
-                                                    if (!ready) {
-                                                        val logHint = "请查看 Termux 的 ~/mtkclient-gui/backend.log"
-                                                        error("后端未通过健康检查。$logHint")
-                                                    }
-                                                    backendOnline = true
-                                                    if (token.isBlank()) {
-                                                        message = "后端启动成功，请填写 Termux 访问令牌。"
-                                                    } else {
-                                                        state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
-                                                        message = "Termux 后端已启动并通过健康检查。"
-                                                    }
-                                                } catch (e: Exception) {
-                                                    message = "后端启动/连接失败：" + (e.message ?: "未知错误")
-                                                } finally {
-                                                    busy = false
-                                                }
-                                            }
-                                        } catch (e: Exception) {
-                                            message = "启动失败：" + (e.message ?: "未知错误")
+                                        if (TermuxCommand.hasRunCommandPermission(context)) {
+                                            launchBackendStart()
+                                        } else {
+                                            runCommandPermissionLauncher.launch(TermuxCommand.RUN_COMMAND_PERMISSION)
                                         }
                                     },
                                     onTestConnection = {
@@ -1245,18 +1317,7 @@ private fun MtkApp() {
 }
 
 @Composable
-private fun rememberMtkGlassBackdrop(): top.yukonga.miuix.kmp.blur.LayerBackdrop? {
-    // Miuix blur needs RenderEffect (API 31+) and RuntimeShader (API 33+).
-    // On older Android releases, keep the library's built-in non-blurred fallback.
-    val blurSupported = remember {
-        isRenderEffectSupported() && isRuntimeShaderSupported()
-    }
-    return if (blurSupported) {
-        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-    } else {
-        null
-    }
-}
+private fun rememberMtkGlassBackdrop(): top.yukonga.miuix.kmp.blur.LayerBackdrop? = null
 
 @Composable
 private fun DeviceDashboard(
@@ -1321,7 +1382,7 @@ private fun DeviceDashboard(
                             color = MiuixTheme.colorScheme.secondaryContainer,
                             contentColor = MiuixTheme.colorScheme.onSecondaryContainer
                         ),
-                        pressFeedbackType = PressFeedbackType.Tilt,
+                        pressFeedbackType = PressFeedbackType.Sink,
                         onClick = { haptic.performHapticFeedback(HapticFeedbackType.ContextClick) }
                     ) {
                         Column(

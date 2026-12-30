@@ -30,7 +30,7 @@ TOKEN_FILE = APP_DIR / "token"
 PARTITIONS_FILE = APP_DIR / "partitions.json"
 PORT = 18765
 HOST = "127.0.0.1"
-SU = "/system/bin/su"
+SU = os.environ.get("MTK_SU", "/system/bin/su")
 CONFIRM_PHRASE = "我确认本操作可能修改设备"
 
 COMMANDS: dict[str, str] = {
@@ -921,7 +921,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "mtk_dir_ready": MTK_DIR.is_dir(),
                 "python_ready": PYTHON.is_file(),
-                "su_ready": Path(SU).exists(),
+                "su_ready": Path(SU).is_file() and os.access(SU, os.X_OK),
             })
             return
         if not self.authorized():

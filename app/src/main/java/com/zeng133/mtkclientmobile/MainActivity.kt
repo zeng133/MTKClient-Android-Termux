@@ -113,6 +113,7 @@ private data class Part(val name: String, val offset: String, val length: String
 @Immutable
 private data class RemoteFile(val name: String, val path: String, val bytes: Long)
 @Immutable
+@Immutable
 private data class DeviceInfo(
     val chip: String = "",
     val hwcode: String = "",
@@ -1012,13 +1013,13 @@ private fun MtkApp() {
                                 )
 
                                 Page.READ -> ReadPage(
-                                    state,
+                                    state = state,
                                     gptRunning = jobState.running && jobState.kind.contains("GPT", ignoreCase = true),
                                     gptError = jobState.error,
-                                    selectedRead,
-                                    { selectedRead = it },
-                                    dumpGpt,
-                                    { dumpGpt = it },
+                                    selected = selectedRead,
+                                    onSelection = { selectedRead = it },
+                                    dumpGpt = dumpGpt,
+                                    onDumpGpt = { dumpGpt = it },
                                     enabled = token.isNotBlank() && !jobState.running && !busy,
                                     readSelected = {
                                         val currentNames = state.parts.map { it.name }.toSet()

@@ -1866,7 +1866,11 @@ private fun ReadPage(
                 }
             }
         } else {
-            items(visibleParts, key = { it.name + "@" + it.offset }) { part ->
+            items(
+                visibleParts,
+                key = { it.name + "@" + it.offset },
+                contentType = { "partition-row" }
+            ) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -2057,7 +2061,11 @@ private fun WritePage(
             }
         } else {
             item { MtkSectionTitle("分区镜像") }
-            items(state.parts, key = { it.name + "@" + it.offset }) { part ->
+            items(
+                state.parts,
+                key = { it.name + "@" + it.offset },
+                contentType = { "write-partition-row" }
+            ) { part ->
                 val selectedPath = writeFiles[part.name].orEmpty()
                 val selectedUpload = uploadedByPath[selectedPath]
                 MiuixCard(
@@ -2194,7 +2202,11 @@ private fun ErasePage(
             }
         } else {
             item { MtkSectionTitle("分区列表") }
-            items(state.parts, key = { it.name + "@" + it.offset }) { part ->
+            items(
+                state.parts,
+                key = { it.name + "@" + it.offset },
+                contentType = { "erase-partition-row" }
+            ) { part ->
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -2579,6 +2591,7 @@ private fun FlashToolsPage(
 
 @Composable
 private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExport: (String) -> Unit) {
+    val visibleKeyLogs = remember(state.logs) { state.logs.takeLast(100) }
     val keyRows = remember(state.logs) {
         state.logs.mapNotNull { line ->
             val match = KEY_LINE_REGEX.find(line)
@@ -2683,8 +2696,9 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
             }
         } else {
             itemsIndexed(
-                state.logs.takeLast(100),
-                key = { index, line -> "key-log-$index-$line" }
+                visibleKeyLogs,
+                key = { index, line -> "key-log-$index-$line" },
+                contentType = { _, _ -> "log-line" }
             ) { _, line ->
                 Text(
                     line,
@@ -2798,6 +2812,7 @@ private fun CommandPage(
 
 @Composable
 private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) {
+    val visibleLogs = remember(state.logs) { state.logs.takeLast(600) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().overScrollVertical(
             onOffsetChanged = LocalMtkOverscrollOffset.current
@@ -2832,8 +2847,9 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
             }
         } else {
             itemsIndexed(
-                state.logs.takeLast(600),
-                key = { index, line -> "runtime-log-$index-$line" }
+                visibleLogs,
+                key = { index, line -> "runtime-log-$index-$line" },
+                contentType = { _, _ -> "log-line" }
             ) { _, line ->
                 Text(
                     line,
@@ -2858,7 +2874,11 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
                 }
             }
         }
-        items(state.backups, key = { it.name }) { file ->
+        items(
+            state.backups,
+            key = { it.name },
+            contentType = { "backup-file-row" }
+        ) { file ->
             MiuixCard(
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp)

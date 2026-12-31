@@ -101,8 +101,14 @@ internal fun MtkPageScaffold(
             )
         }
     ) { innerPadding ->
-        val onOverscrollChanged = remember(scrollBehavior.state) {
-            { offset: Float -> scrollBehavior.state.overscrollOffset = offset }
+        // GlassTopAppBar only observes whether overscrollOffset is below -1px.
+        // Keep exact spring displacement inside Miuix's modifier, but expose only
+        // threshold changes to the app bar to avoid one state write per spring frame.
+        val appBarState = scrollBehavior.state
+        val onOverscrollChanged = remember(appBarState) {
+            { offset: Float ->
+                appBarState.overscrollOffset = if (offset < -1f) -2f else 0f
+            }
         }
         Box(
             modifier = Modifier

@@ -113,7 +113,6 @@ private data class Part(val name: String, val offset: String, val length: String
 @Immutable
 private data class RemoteFile(val name: String, val path: String, val bytes: Long)
 @Immutable
-@Immutable
 private data class DeviceInfo(
     val chip: String = "",
     val hwcode: String = "",

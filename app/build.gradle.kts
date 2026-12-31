@@ -23,6 +23,15 @@ android {
         compose = true
     }
 
+    buildTypes {
+        release {
+            // Ship an optimized, installable comparison build alongside the debug APK.
+            isMinifyEnabled = true
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

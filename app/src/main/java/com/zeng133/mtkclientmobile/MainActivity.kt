@@ -104,7 +104,29 @@ class MainActivity : ComponentActivity() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
             window.isNavigationBarContrastEnforced = false
         }
+        preferHighestRefreshMode()
         setContent { MtkApp() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun preferHighestRefreshMode() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) return
+        val display = windowManager.defaultDisplay
+        val currentMode = display.mode
+        val preferredMode = display.supportedModes
+            .asSequence()
+            .filter {
+                it.physicalWidth == currentMode.physicalWidth &&
+                    it.physicalHeight == currentMode.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate }
+            ?: return
+
+        if (preferredMode.refreshRate > currentMode.refreshRate) {
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = preferredMode.modeId
+            }
+        }
     }
 }
 

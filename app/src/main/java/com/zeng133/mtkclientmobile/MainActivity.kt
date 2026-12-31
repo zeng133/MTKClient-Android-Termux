@@ -18,6 +18,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -120,7 +121,7 @@ private data class DeviceInfo(
     val stage: String = ""
 )
 @Immutable
-private data class State(
+private data class JobState(
     val running: Boolean = false,
     val kind: String = "空闲",
     val exit: Int? = null,
@@ -131,7 +132,11 @@ private data class State(
     val progress: Int = 0,
     val currentProgress: Int = 0,
     val progressText: String = "",
-    val error: String = "",
+    val error: String = ""
+)
+
+@Immutable
+private data class State(
     val device: DeviceInfo = DeviceInfo(),
     val parts: List<Part> = emptyList(),
     val logs: List<String> = emptyList(),
@@ -139,6 +144,15 @@ private data class State(
     val uploads: List<RemoteFile> = emptyList(),
     val backupDir: String = "~/mtk-backup"
 )
+
+@Immutable
+private data class RemoteSnapshot(
+    val state: State,
+    val job: JobState
+)
+
+private val KEY_LINE_REGEX =
+    Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})")
 
 private fun JSONObject.safeString(name: String, fallback: String = ""): String =
     if (!has(name) || isNull(name)) fallback else optString(name, fallback)
@@ -173,7 +187,7 @@ private object BridgeApi {
         includeLogs: Boolean = false,
         includeBackups: Boolean = false,
         includeUploads: Boolean = false
-    ): State {
+    ): RemoteSnapshot {
         val query = buildList {
             if (includeLogs) add("logs=1")
             if (includeBackups) add("backups=1")
@@ -208,24 +222,28 @@ private object BridgeApi {
                 }
             }
         }
-        return State(
-            running = job.optBoolean("running"),
-            kind = job.safeString("kind", "空闲"),
-            exit = if (job.has("exit_code") && !job.isNull("exit_code")) job.optInt("exit_code") else null,
-            cancelled = job.optBoolean("cancelled"),
-            stopRequested = job.optBoolean("stop_requested"),
-            step = job.optInt("step"),
-            totalSteps = job.optInt("total_steps"),
-            progress = job.optInt("progress"),
-            currentProgress = job.optInt("current_progress"),
-            progressText = job.safeString("progress_text"),
-            error = job.safeString("error"),
-            device = device,
-            parts = parts,
-            logs = logs,
-            backups = files("backup_files"),
-            uploads = files("upload_files"),
-            backupDir = j.safeString("backup_dir", "~/mtk-backup")
+        return RemoteSnapshot(
+            state = State(
+                device = device,
+                parts = parts,
+                logs = logs,
+                backups = files("backup_files"),
+                uploads = files("upload_files"),
+                backupDir = j.safeString("backup_dir", "~/mtk-backup")
+            ),
+            job = JobState(
+                running = job.optBoolean("running"),
+                kind = job.safeString("kind", "空闲"),
+                exit = if (job.has("exit_code") && !job.isNull("exit_code")) job.optInt("exit_code") else null,
+                cancelled = job.optBoolean("cancelled"),
+                stopRequested = job.optBoolean("stop_requested"),
+                step = job.optInt("step"),
+                totalSteps = job.optInt("total_steps"),
+                progress = job.optInt("progress"),
+                currentProgress = job.optInt("current_progress"),
+                progressText = job.safeString("progress_text"),
+                error = job.safeString("error")
+            )
         )
     }
 
@@ -439,6 +457,7 @@ private fun MtkApp() {
     val prefs = remember { context.getSharedPreferences("mtkclient_mobile", Context.MODE_PRIVATE) }
     var token by remember { mutableStateOf(prefs.getString("token", "") ?: "") }
     var state by remember { mutableStateOf(State()) }
+    var jobState by remember { mutableStateOf(JobState()) }
     var page by remember { mutableStateOf(Page.DEVICE) }
     var previousPage by remember { mutableStateOf(Page.MORE) }
     var message by remember { mutableStateOf("先启动 Termux 后端。") }
@@ -463,6 +482,21 @@ private fun MtkApp() {
     var showConfirm by remember { mutableStateOf(false) }
     var riskConfirmText by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+
+    fun applySnapshot(
+        snapshot: RemoteSnapshot,
+        includeLogs: Boolean = false,
+        includeBackups: Boolean = false,
+        includeUploads: Boolean = false
+    ) {
+        val nextState = snapshot.state.copy(
+            logs = if (includeLogs) snapshot.state.logs else state.logs,
+            backups = if (includeBackups) snapshot.state.backups else state.backups,
+            uploads = if (includeUploads) snapshot.state.uploads else state.uploads
+        )
+        if (nextState != state) state = nextState
+        if (snapshot.job != jobState) jobState = snapshot.job
+    }
 
     fun launchBackendStart() {
         try {
@@ -527,7 +561,7 @@ private fun MtkApp() {
                     if (token.isBlank()) {
                         message = "后端启动成功，请填写 ~/.config/mtkclient-gui/token 中的访问令牌。"
                     } else {
-                        state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                        applySnapshot(withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) })
                         message = "Termux 后端已启动并通过健康检查。"
                     }
                 } catch (e: Exception) {
@@ -577,7 +611,10 @@ private fun MtkApp() {
                             writeFiles = writeFiles + ("__flash_" + area to uploadedPath)
                         }
                     }
-                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) }
+                    applySnapshot(
+                        withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) },
+                        includeUploads = true
+                    )
                     message = "文件已导入 Termux：" + uploadedPath
                 } catch (e: Exception) {
                     message = "文件导入失败：" + e.message
@@ -609,7 +646,10 @@ private fun MtkApp() {
                         }
                     }
                     writeFiles = mapped
-                    state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) }
+                    applySnapshot(
+                        withContext(Dispatchers.IO) { BridgeApi.state(token.trim(), includeUploads = true) },
+                        includeUploads = true
+                    )
                     message = "已导入 " + uris.size + " 个文件，自动匹配 " + matched + " 个分区镜像。"
                 } catch (e: Exception) {
                     message = "批量导入失败：" + e.message
@@ -740,25 +780,23 @@ private fun MtkApp() {
                     backendOnline = true
                     message = "后端在线，请填写 Termux 访问令牌。"
                 } else {
-                    val freshState = withContext(Dispatchers.IO) {
+                    val includeLogs = page == Page.LOG
+                    val includeBackups = page == Page.LOG
+                    val includeUploads = page == Page.WRITE
+                    val snapshot = withContext(Dispatchers.IO) {
                         BridgeApi.state(
                             token.trim(),
-                            includeLogs = page == Page.LOG,
-                            includeBackups = page == Page.LOG,
-                            includeUploads = page == Page.WRITE
+                            includeLogs = includeLogs,
+                            includeBackups = includeBackups,
+                            includeUploads = includeUploads
                         )
                     }
-                    val mergedState = freshState.copy(
-                        logs = if (page == Page.LOG) freshState.logs else state.logs,
-                        backups = if (page == Page.LOG) freshState.backups else state.backups,
-                        uploads = if (page == Page.WRITE) freshState.uploads else state.uploads
-                    )
-                    if (mergedState != state) state = mergedState
+                    applySnapshot(snapshot, includeLogs, includeBackups, includeUploads)
                     backendOnline = true
                     message = when {
-                        state.running && state.stopRequested -> "正在停止：" + state.kind
-                        state.running -> "任务运行中：" + state.kind
-                        state.error.isNotBlank() -> "上次任务失败：" + state.error
+                        jobState.running && jobState.stopRequested -> "正在停止：" + jobState.kind
+                        jobState.running -> "任务运行中：" + jobState.kind
+                        jobState.error.isNotBlank() -> "上次任务失败：" + jobState.error
                         else -> "后端在线"
                     }
                 }
@@ -775,7 +813,14 @@ private fun MtkApp() {
                     else -> "连接后端失败：" + (e.message ?: "未知错误")
                 }
             }
-            delay(2500)
+            delay(
+                when {
+                    jobState.running -> 1200L
+                    page == Page.LOG -> 2800L
+                    page == Page.WRITE -> 4200L
+                    else -> 6000L
+                }
+            )
         }
     }
 
@@ -901,6 +946,7 @@ private fun MtkApp() {
                             when (activePage) {
                                 Page.DEVICE -> DeviceDashboard(
                                     state = state,
+                                    job = jobState,
                                     token = token,
                                     onTokenChange = {
                                         token = it
@@ -918,9 +964,9 @@ private fun MtkApp() {
                                     onTestConnection = {
                                         scope.launch {
                                             try {
-                                                state = withContext(Dispatchers.IO) {
+                                                applySnapshot(withContext(Dispatchers.IO) {
                                                     BridgeApi.state(token.trim())
-                                                }
+                                                })
                                                 backendOnline = true
                                                 message = "后端在线"
                                             } catch (e: Exception) {
@@ -962,16 +1008,18 @@ private fun MtkApp() {
                                         serialPort = it
                                         prefs.edit().putString("serial_port", it).apply()
                                     },
-                                    enabled = token.isNotBlank() && !state.running && !busy
+                                    enabled = token.isNotBlank() && !jobState.running && !busy
                                 )
 
                                 Page.READ -> ReadPage(
                                     state,
+                                    gptRunning = jobState.running && jobState.kind.contains("GPT", ignoreCase = true),
+                                    gptError = jobState.error,
                                     selectedRead,
                                     { selectedRead = it },
                                     dumpGpt,
                                     { dumpGpt = it },
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     readSelected = {
                                         val currentNames = state.parts.map { it.name }.toSet()
                                         val commands = selectedRead.intersect(currentNames).sorted()
@@ -993,7 +1041,7 @@ private fun MtkApp() {
                                     onPathChange = { part, value ->
                                         writeFiles = writeFiles + (part to value)
                                     },
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     writeSelected = {
                                         val partitionNames = state.parts.map { it.name }.toSet()
                                         val commands = writeFiles
@@ -1008,7 +1056,7 @@ private fun MtkApp() {
                                     state,
                                     selectedErase,
                                     { selectedErase = it },
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     eraseSelected = {
                                         val currentNames = state.parts.map { it.name }.toSet()
                                         beginCommands("擦除所选分区", selectedErase.intersect(currentNames).sorted().map { "e " + it })
@@ -1029,7 +1077,7 @@ private fun MtkApp() {
                                         writeFiles = writeFiles + (key to value)
                                     },
                                     importFile = { area -> importFor("flash:" + area) },
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     quickRead = { quickRead(it) },
                                     quickWrite = { area, file -> quickWrite(area, file) },
                                     eraseArea = { area ->
@@ -1072,7 +1120,7 @@ private fun MtkApp() {
 
                                 Page.KEYS -> KeysPage(
                                     state,
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     generate = {
                                         beginCommands("生成密钥", listOf("da generatekeys"))
                                     },
@@ -1088,13 +1136,13 @@ private fun MtkApp() {
                                     commandConfirmation,
                                     { commandConfirmation = it },
                                     needsConfirmation = commandRisky(commandLine),
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     run = { beginCommands("原版命令", listOf(commandLine.trim())) }
                                 )
 
                                 Page.LOG -> LogPage(
                                     state,
-                                    enabled = token.isNotBlank() && !state.running && !busy,
+                                    enabled = token.isNotBlank() && !jobState.running && !busy,
                                     onExport = { name ->
                                         pendingDownloadName = name
                                         createDocument.launch(name)
@@ -1124,7 +1172,7 @@ private fun MtkApp() {
                                                 val savedPath = withContext(Dispatchers.IO) {
                                                     BridgeApi.setBackupDirectory(token.trim(), directory)
                                                 }
-                                                state = withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) }
+                                                applySnapshot(withContext(Dispatchers.IO) { BridgeApi.state(token.trim()) })
                                                 message = "备份保存目录已更新：" + savedPath
                                             } catch (e: Exception) {
                                                 message = "保存目录失败：" + (e.message ?: "未知错误")
@@ -1133,7 +1181,7 @@ private fun MtkApp() {
                                             }
                                         }
                                     },
-                                    backupDirEnabled = token.isNotBlank() && backendOnline && !state.running && !busy
+                                    backupDirEnabled = token.isNotBlank() && backendOnline && !jobState.running && !busy
                                 )
                             }
                         }
@@ -1144,7 +1192,7 @@ private fun MtkApp() {
                     }
                 }
 
-                if (state.running) {
+                if (jobState.running) {
                     MiuixCard(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -1163,19 +1211,19 @@ private fun MtkApp() {
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 val progressLabel = when {
-                                    state.progress > 0 -> state.progress.toString() + "%"
-                                    state.progressText.isNotBlank() -> state.progressText
-                                    state.kind.contains("GPT", ignoreCase = true) -> "等待设备 / GPT 响应"
+                                    jobState.progress > 0 -> jobState.progress.toString() + "%"
+                                    jobState.progressText.isNotBlank() -> jobState.progressText
+                                    jobState.kind.contains("GPT", ignoreCase = true) -> "等待设备 / GPT 响应"
                                     else -> "正在执行"
                                 }
                                 Text(
-                                    state.kind + " · " + progressLabel,
+                                    jobState.kind + " · " + progressLabel,
                                     style = MiuixTheme.textStyles.body2,
                                     maxLines = 1
                                 )
-                                if (state.progress > 0) {
+                                if (jobState.progress > 0) {
                                     MiuixLinearProgressIndicator(
-                                        progress = { state.progress.coerceIn(0, 100) / 100f },
+                                        progress = { jobState.progress.coerceIn(0, 100) / 100f },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 } else {
@@ -1184,7 +1232,7 @@ private fun MtkApp() {
                                         progress = null
                                     )
                                 }
-                                if (state.stopRequested) {
+                                if (jobState.stopRequested) {
                                     Text(
                                         "正在终止当前任务…",
                                         style = MiuixTheme.textStyles.footnote2,
@@ -1194,7 +1242,7 @@ private fun MtkApp() {
                             }
                             MiuixButton(
                                 enabled = token.isNotBlank() && backendOnline &&
-                                    !state.stopRequested && !busy,
+                                    !jobState.stopRequested && !busy,
                                 onClick = {
                                     scope.launch {
                                         busy = true
@@ -1215,7 +1263,7 @@ private fun MtkApp() {
                                     contentColor = MiuixTheme.colorScheme.onError
                                 )
                             ) {
-                                Text(if (state.stopRequested) "终止中" else "终止")
+                                Text(if (jobState.stopRequested) "终止中" else "终止")
                             }
                         }
                     }
@@ -1322,6 +1370,7 @@ private fun rememberMtkGlassBackdrop(): top.yukonga.miuix.kmp.blur.LayerBackdrop
 @Composable
 private fun DeviceDashboard(
     state: State,
+    job: JobState,
     token: String,
     onTokenChange: (String) -> Unit,
     message: String,
@@ -1347,7 +1396,7 @@ private fun DeviceDashboard(
         state.device.stage.isNotBlank() -> state.device.stage
         state.device.mode.isNotBlank() -> state.device.mode
         !backendOnline -> "后端未连接"
-        state.running -> "正在检测设备"
+        job.running -> "正在检测设备"
         else -> "等待设备连接"
     }
 
@@ -1534,14 +1583,14 @@ private fun DeviceDashboard(
                         ) {
                             MiuixSecondaryButton(
                                 onClick = onImportPreloader,
-                                enabled = backendOnline && !state.running,
+                                enabled = backendOnline && !job.running,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("选择 Preloader", style = MiuixTheme.textStyles.body2)
                             }
                             MiuixSecondaryButton(
                                 onClick = onImportLoader,
-                                enabled = backendOnline && !state.running,
+                                enabled = backendOnline && !job.running,
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text("选择 DA Loader", style = MiuixTheme.textStyles.body2)
@@ -1575,7 +1624,7 @@ private fun DeviceDashboard(
             }
         }
 
-        if (state.running) {
+        if (job.running) {
             item {
                 MtkSectionTitle("当前任务")
                 MiuixCard(
@@ -1584,17 +1633,17 @@ private fun DeviceDashboard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            state.kind + " · 步骤 " + state.step + "/" + state.totalSteps + " · " + state.progress + "%",
+                            job.kind + " · 步骤 " + job.step + "/" + job.totalSteps + " · " + job.progress + "%",
                             style = MiuixTheme.textStyles.subtitle
                         )
                         Text(
-                            if (state.stopRequested) "正在终止任务…" else "任务正在执行，详细进度见底部任务栏。",
+                            if (job.stopRequested) "正在终止任务…" else "任务正在执行，详细进度见底部任务栏。",
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
-                        if (state.progressText.isNotBlank()) {
+                        if (job.progressText.isNotBlank()) {
                             Text(
-                                state.progressText,
+                                job.progressText,
                                 style = MiuixTheme.textStyles.footnote2,
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 maxLines = 2
@@ -1624,10 +1673,10 @@ private fun DeviceDashboard(
                     )
                     Text(
                         when {
-                            state.running && state.stopRequested -> "正在停止当前任务"
-                            state.running -> "任务执行中"
-                            state.cancelled -> "上次任务已停止"
-                            else -> "退出码 " + (state.exit?.toString() ?: "—")
+                            job.running && job.stopRequested -> "正在停止当前任务"
+                            job.running -> "任务执行中"
+                            job.cancelled -> "上次任务已停止"
+                            else -> "退出码 " + (job.exit?.toString() ?: "—")
                         },
                         style = MiuixTheme.textStyles.footnote2,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -1660,6 +1709,8 @@ private fun DeviceDashboard(
 @Composable
 private fun ReadPage(
     state: State,
+    gptRunning: Boolean,
+    gptError: String,
     selected: Set<String>,
     onSelection: (Set<String>) -> Unit,
     dumpGpt: Boolean,
@@ -1764,7 +1815,7 @@ private fun ReadPage(
             }
         }
 
-        if (state.error.isNotBlank() && state.parts.isNotEmpty()) {
+        if (gptError.isNotBlank() && state.parts.isNotEmpty()) {
             item {
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
@@ -1772,7 +1823,7 @@ private fun ReadPage(
                 ) {
                     Text(
                         "本次 GPT 刷新失败，仍保留上次成功读取的 " +
-                            state.parts.size + " 个分区。\n" + state.error,
+                            state.parts.size + " 个分区。\n" + gptError,
                         style = MiuixTheme.textStyles.footnote1,
                         color = MiuixTheme.colorScheme.error
                     )
@@ -1790,13 +1841,13 @@ private fun ReadPage(
                         Text("尚未读取 GPT", style = MiuixTheme.textStyles.subtitle)
                         Text(
                             when {
-                                state.error.isNotBlank() -> state.error
-                                state.running -> "正在刷新 GPT。刷新期间保留上次成功读取的分区表。"
+                                gptError.isNotBlank() -> gptError
+                                gptRunning -> "正在刷新 GPT。刷新期间保留上次成功读取的分区表。"
                                 state.parts.isNotEmpty() -> "当前已有 " + state.parts.size + " 个分区。"
                                 else -> "连接设备并进入 Preloader 后，点击「刷新 GPT」获取分区列表。"
                             },
                             style = MiuixTheme.textStyles.footnote1,
-                            color = if (state.error.isNotBlank()) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary
+                            color = if (gptError.isNotBlank()) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceVariantSummary
                         )
                     }
                 }
@@ -1895,6 +1946,7 @@ private fun MtkImportedFilePicker(
     selectedPath: String,
     onSelectPath: (String) -> Unit
 ) {
+    val fileNames = remember(uploadedFiles) { uploadedFiles.map { it.name } }
     if (uploadedFiles.isEmpty()) {
         Text(
             "Termux 中暂无已导入文件，请先从手机选择镜像。",
@@ -1906,7 +1958,7 @@ private fun MtkImportedFilePicker(
         OverlayDropdownPreference(
             title = title,
             summary = uploadedFiles.getOrNull(selectedIndex)?.name ?: "选择 Termux 中已导入的镜像",
-            items = uploadedFiles.map { it.name },
+            items = fileNames,
             selectedIndex = selectedIndex.coerceAtLeast(0),
             showValue = false,
             onSelectedIndexChange = { index ->
@@ -1927,13 +1979,18 @@ private fun WritePage(
     enabled: Boolean,
     writeSelected: () -> Unit
 ) {
-    val configuredCount = state.parts.count { !writeFiles[it.name].isNullOrBlank() }
-    val mappedUploadCount = state.parts.count { part ->
-        val path = writeFiles[part.name]
-        !path.isNullOrBlank() && uploadedFiles.any { it.path == path }
+    val uploadedByPath = remember(uploadedFiles) { uploadedFiles.associateBy { it.path } }
+    val configuredCount = remember(state.parts, writeFiles) {
+        state.parts.count { !writeFiles[it.name].isNullOrBlank() }
     }
-    val unmatchedUploadCount = uploadedFiles.count { file ->
-        state.parts.none { part -> writeFiles[part.name] == file.path }
+    val mappedUploadPaths = remember(state.parts, writeFiles) {
+        state.parts.mapNotNull { part -> writeFiles[part.name]?.takeIf { it.isNotBlank() } }.toSet()
+    }
+    val mappedUploadCount = remember(state.parts, writeFiles, uploadedByPath) {
+        state.parts.count { part -> uploadedByPath.containsKey(writeFiles[part.name]) }
+    }
+    val unmatchedUploadCount = remember(uploadedFiles, mappedUploadPaths) {
+        uploadedFiles.count { it.path !in mappedUploadPaths }
     }
 
     LazyColumn(
@@ -2002,7 +2059,7 @@ private fun WritePage(
             item { MtkSectionTitle("分区镜像") }
             items(state.parts, key = { it.name + "@" + it.offset }) { part ->
                 val selectedPath = writeFiles[part.name].orEmpty()
-                val selectedUpload = uploadedFiles.indexOfFirst { it.path == selectedPath }
+                val selectedUpload = uploadedByPath[selectedPath]
                 MiuixCard(
                     modifier = Modifier.fillMaxWidth(),
                     insideMargin = PaddingValues(12.dp)
@@ -2023,13 +2080,13 @@ private fun WritePage(
                         Text(
                             when {
                                 selectedPath.isBlank() -> "尚未配置镜像"
-                                selectedUpload >= 0 -> "已匹配导入文件：" + uploadedFiles[selectedUpload].name
+                                selectedUpload != null -> "已匹配导入文件：" + selectedUpload.name
                                 else -> "已填写自定义路径，请确认文件存在"
                             },
                             style = MiuixTheme.textStyles.footnote2,
                             color = when {
                                 selectedPath.isBlank() -> MiuixTheme.colorScheme.error
-                                selectedUpload >= 0 -> MiuixTheme.colorScheme.primary
+                                selectedUpload != null -> MiuixTheme.colorScheme.primary
                                 else -> MiuixTheme.colorScheme.onSurfaceVariantSummary
                             }
                         )
@@ -2522,12 +2579,16 @@ private fun FlashToolsPage(
 
 @Composable
 private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExport: (String) -> Unit) {
-    val keyRows = state.logs.mapNotNull { line ->
-        val match = Regex("^\\s*(RPMB2?|FDE|MTEE3?|SOCID|MEID|PROV)\\s*:\\s*([0-9a-fA-F]{16,})").find(line)
-        if (match != null) match.groupValues[1] to match.groupValues[2] else null
-    }.distinctBy { it.first }
-    val hwParamFile = state.backups.firstOrNull {
-        it.name.startsWith("hwparam_") && it.name.endsWith(".json")
+    val keyRows = remember(state.logs) {
+        state.logs.mapNotNull { line ->
+            val match = KEY_LINE_REGEX.find(line)
+            if (match != null) match.groupValues[1] to match.groupValues[2] else null
+        }.distinctBy { it.first }
+    }
+    val hwParamFile = remember(state.backups) {
+        state.backups.firstOrNull {
+            it.name.startsWith("hwparam_") && it.name.endsWith(".json")
+        }
     }
 
     LazyColumn(
@@ -2610,21 +2671,27 @@ private fun KeysPage(state: State, enabled: Boolean, generate: () -> Unit, onExp
             }
         }
 
-        item {
-            MtkSectionTitle("最近日志")
-            MiuixCard(
-                modifier = Modifier.fillMaxWidth(),
-                insideMargin = PaddingValues(10.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    state.logs.takeLast(100).forEach { line ->
-                        Text(
-                            line,
-                            fontFamily = FontFamily.Monospace,
-                            style = MiuixTheme.textStyles.footnote2
-                        )
-                    }
-                }
+        item { MtkSectionTitle("最近日志") }
+        if (state.logs.isEmpty()) {
+            item {
+                Text(
+                    "暂无日志",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        } else {
+            itemsIndexed(
+                state.logs.takeLast(100),
+                key = { index, line -> "key-log-$index-$line" }
+            ) { _, line ->
+                Text(
+                    line,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    fontFamily = FontFamily.Monospace,
+                    style = MiuixTheme.textStyles.footnote2
+                )
             }
         }
     }
@@ -2747,24 +2814,33 @@ private fun LogPage(state: State, enabled: Boolean, onExport: (String) -> Unit) 
                 modifier = Modifier.fillMaxWidth(),
                 insideMargin = PaddingValues(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(
-                        state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件",
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary
-                    )
-                    if (state.logs.isEmpty()) {
-                        Text("暂无日志", style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
-                    } else {
-                        state.logs.takeLast(600).forEach { line ->
-                            Text(
-                                line,
-                                fontFamily = FontFamily.Monospace,
-                                style = MiuixTheme.textStyles.footnote2
-                            )
-                        }
-                    }
-                }
+                Text(
+                    state.logs.size.toString() + " 条日志 · " + state.backups.size + " 个备份文件",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        }
+        if (state.logs.isEmpty()) {
+            item {
+                Text(
+                    "暂无日志",
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+                )
+            }
+        } else {
+            itemsIndexed(
+                state.logs.takeLast(600),
+                key = { index, line -> "runtime-log-$index-$line" }
+            ) { _, line ->
+                Text(
+                    line,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
+                    fontFamily = FontFamily.Monospace,
+                    style = MiuixTheme.textStyles.footnote2
+                )
             }
         }
         item {

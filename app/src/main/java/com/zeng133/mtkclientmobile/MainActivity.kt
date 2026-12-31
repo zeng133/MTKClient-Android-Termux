@@ -888,7 +888,10 @@ private fun MtkApp() {
         pagerNavigationJob = scope.launch {
             val thisJob = currentCoroutineContext()[Job]
             try {
-                pagerState.animateScrollToPage(targetIndex)
+                // Bottom navigation is a destination switch, not a content animation.
+                // Snap directly to the destination to avoid composing and drawing two
+                // complex page scaffolds throughout a pager animation.
+                pagerState.scrollToPage(targetIndex)
             } finally {
                 if (pagerNavigationJob == thisJob) {
                     isPagerNavigating = false
